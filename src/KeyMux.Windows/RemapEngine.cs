@@ -1,0 +1,383 @@
+using System.Runtime.InteropServices;
+using KeyMux.Core;
+
+namespace KeyMux.Windows;
+
+/// <summary>
+/// US 配列のキーボードの打鍵を、JIS 配列の Windows 上で US 配列どおりの文字に直す。
+///
+/// 仕組み（実測に基づく）:
+/// - LL キーボードフックは飲み込めるが、どのデバイスから来たかは分からない。
+/// - RawInput はデバイスが分かるが、フックで飲み込んだ入力は届かない（§8.1）。
+/// - フックが呼ばれた時点では、同じキーの WM_INPUT はまだ届いていない
+///   （probe-hook-queue.ps1: keydown のフック時は PeekMessage で 0 件、
+///   keyup のフック時には keydown の WM_INPUT が 1 件）。
+/// - 半角/全角（scan 0x29, vk 0x19）は US の ` と同じスキャンで、Windows は
+///   JIS 配列のとき両方に vk 0x19 を付ける。区別できるのはデバイスだけ。
+/// - keydown だけ飲み込んで keyup を素通しすると、その keyup の WM_INPUT は届く
+///   （probe-swallow-downonly.ps1）。
+///
+/// そこで、US と JIS で結果が違うキーは keydown を飲み込んで保留し、keyup を素通しして
+/// 届く WM_INPUT でデバイスを確定してから「変換した文字」か「元のキー」かを注入する。
+/// 保留は keydown の順に並べ、先頭から順に確定させる（打鍵の順序を崩さない）。
+/// 「最後に打鍵したデバイス」で即断すると、キーボードを持ち替えた直後の 1 打鍵を
+/// 必ず前のキーボードの割り当てで判断してしまうので、その近道は使わない。
+/// </summary>
+public sealed class RemapEngine : IDisposable
+{
+    private const int WH_KEYBOARD_LL = 13;
+    private const int WM_KEYDOWN = 0x0100;
+    private const int WM_SYSKEYDOWN = 0x0104;
+    private const int WM_KEYUP = 0x0101;
+    private const int WM_SYSKEYUP = 0x0105;
+
+    private const ushort VK_SHIFT = 0x10;
+    private const ushort VK_CONTROL = 0x11;
+    private const ushort VK_MENU = 0x12;
+    private const ushort VK_LWIN = 0x5B;
+    private const ushort VK_RWIN = 0x5C;
+    private const ushort VK_LSHIFT = 0xA0;
+    private const ushort VK_RSHIFT = 0xA1;
+    private const ushort SCAN_LSHIFT = 0x2A;
+    private const ushort SCAN_RSHIFT = 0x36;
+
+    /// <summary>保留したキーの WM_INPUT が来ないとき、元のキーとして送り直すまでの猶予。</summary>
+    private const int PendingTimeoutMs = 250;
+
+    /// <summary>タイマーの刻み。</summary>
+    private const int TimerIntervalMs = 50;
+
+    /// <summary>注入入力に付けるマーカー。フックが自分の注入を再処理しないための印。</summary>
+    public const long InjectTag = 0x4B4D0002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct INPUTUNION
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT
+    {
+        public uint type;
+        public INPUTUNION u;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+    /// <summary>飲み込んで、デバイスが分かるのを待っているキー。</summary>
+    private sealed class PendingKey
+    {
+        public ushort Vk;
+        public ushort Scan;
+        public bool ShiftHeld;
+        public long Tick;
+        public string? DeviceKey;
+    }
+
+    private readonly Dictionary<string, DeviceLayout> _assignments = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>keydown を飲み込んだ順に並べた保留キュー。</summary>
+    private readonly List<PendingKey> _pending = new();
+
+    private IntPtr _hook;
+    private LowLevelKeyboardProc? _proc;
+    private string? _lastDeviceKey;
+    private bool _enabled;
+    private System.Windows.Forms.Timer? _timer;
+
+    /// <summary>飲み込んで変換した回数。</summary>
+    public int Remapped { get; private set; }
+
+    /// <summary>最後に打鍵が来たデバイス（RawInput 由来）。</summary>
+    public string? LastDeviceKey => _lastDeviceKey;
+
+    /// <summary>RawInput のイベントを取り込む。飲み込まない入力だけが来る。</summary>
+    public void Observe(RawKeyboardEvent e)
+    {
+        if (e.IsKeyDown)
+        {
+            _lastDeviceKey = e.DeviceKey;
+            return;
+        }
+
+        // keyup の WM_INPUT。このスキャンのキーのデバイスが分かったので確定する。
+        for (int i = 0; i < _pending.Count; i++)
+        {
+            if (_pending[i].Scan != e.ScanCode || _pending[i].DeviceKey is not null)
+                continue;
+
+            _pending[i].DeviceKey = e.DeviceKey;
+            break;
+        }
+
+        Flush();
+    }
+
+    /// <summary>割り当てを差し替える。</summary>
+    public void SetAssignments(IEnumerable<DeviceAssignment> assignments)
+    {
+        _assignments.Clear();
+        foreach (var a in assignments)
+            _assignments[a.DeviceKey] = a.Layout;
+    }
+
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value)
+                return;
+
+            if (value)
+                Install();
+            else
+                Uninstall();
+
+            _enabled = value;
+        }
+    }
+
+    private void Install()
+    {
+        if (_hook != IntPtr.Zero)
+            return;
+
+        _proc = HookProc;
+        _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+        if (_hook == IntPtr.Zero)
+            throw new InvalidOperationException(
+                $"キーボードフックを設置できませんでした (Win32 error {Marshal.GetLastWin32Error()})。");
+
+        _timer = new System.Windows.Forms.Timer { Interval = TimerIntervalMs };
+        _timer.Tick += (_, _) => Flush();
+        _timer.Start();
+    }
+
+    private void Uninstall()
+    {
+        if (_hook == IntPtr.Zero)
+            return;
+
+        _timer?.Stop();
+        _timer?.Dispose();
+        _timer = null;
+
+        UnhookWindowsHookEx(_hook);
+        _hook = IntPtr.Zero;
+        _proc = null;
+        _pending.Clear();
+    }
+
+    private static bool IsDown(ushort vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    private DeviceLayout LayoutFor(string deviceKey)
+    {
+        return _assignments.TryGetValue(deviceKey, out var layout) ? layout : DeviceLayout.Jis;
+    }
+
+    private IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0)
+        {
+            var k = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+            var tag = k.dwExtraInfo.ToInt64();
+
+            // 自分（RemapEngine）とメニューキーフックの注入は触らない。
+            // メニューキーの注入は VK_KANJI / scan 0x29 で来るので、US の ` と取り違えない。
+            if (tag == InjectTag || tag == MenuKeyHook.InjectTag)
+                return CallNextHookEx(_hook, nCode, wParam, lParam);
+
+            var msg = wParam.ToInt32();
+            var isDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            var scan = (ushort)k.scanCode;
+
+            if (isDown)
+            {
+                // Ctrl / Alt / Win と同時押しはショートカット。触らない。
+                if (IsDown(VK_CONTROL) || IsDown(VK_MENU) || IsDown(VK_LWIN) || IsDown(VK_RWIN))
+                    return CallNextHookEx(_hook, nCode, wParam, lParam);
+
+                var shiftHeld = IsDown(VK_SHIFT);
+
+                // US と JIS で結果が同じキーは、そもそも触らない。
+                if (UsJisMap.Map(scan, shiftHeld) is null)
+                    return CallNextHookEx(_hook, nCode, wParam, lParam);
+
+                // 押しっぱなしのリピート。最初の 1 回だけ処理する。
+                if (_pending.Exists(p => p.Scan == scan))
+                    return (IntPtr)1;
+
+                // 飲み込んで保留する。keyup は素通しするので、その WM_INPUT でデバイスが分かる。
+                _pending.Add(new PendingKey
+                {
+                    Vk = (ushort)k.vkCode,
+                    Scan = scan,
+                    ShiftHeld = shiftHeld,
+                    Tick = Environment.TickCount64,
+                });
+                return (IntPtr)1;
+            }
+        }
+
+        return CallNextHookEx(_hook, nCode, wParam, lParam);
+    }
+
+    /// <summary>
+    /// 先頭から順に確定させる。デバイスが分かったものだけ処理し、分からないものが出てきたら
+    /// そこで止める。一定時間 WM_INPUT が来ないものは、元のキーとして送り直す。
+    /// </summary>
+    private void Flush()
+    {
+        var now = Environment.TickCount64;
+
+        while (_pending.Count > 0)
+        {
+            var p = _pending[0];
+
+            if (p.DeviceKey is null)
+            {
+                if (now - p.Tick < PendingTimeoutMs)
+                    return;
+
+                _pending.RemoveAt(0);
+                InjectRaw(p.Vk, p.Scan);
+                continue;
+            }
+
+            _pending.RemoveAt(0);
+            Resolve(p);
+        }
+    }
+
+    /// <summary>デバイスが分かったので、変換するか元のまま送り直すかを決める。</summary>
+    private void Resolve(PendingKey p)
+    {
+        if (LayoutFor(p.DeviceKey!) == DeviceLayout.Us)
+        {
+            var plan = UsJisMap.Map(p.Scan, p.ShiftHeld);
+            if (plan is not null)
+            {
+                Remapped++;
+                Inject(plan.Value, p.ShiftHeld);
+                return;
+            }
+        }
+
+        // US でない、または変換不要。飲み込んだ分を元のキーとして送り直す。
+        InjectRaw(p.Vk, p.Scan);
+    }
+
+    private static void InjectRaw(ushort vk, ushort scan)
+    {
+        var inputs = new INPUT[2];
+        inputs[0] = Key(vk, scan, down: true);
+        inputs[1] = Key(vk, scan, down: false);
+        SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    /// <summary>
+    /// 変換した文字を注入する。シフトは「注入する時点の状態」を見て合わせる。
+    /// キーを離した時点で注入するので、押した時点のシフト状態とは変わっていることがある。
+    /// </summary>
+    private static void Inject(RemapPlan plan, bool shiftHeldAtKeyDown)
+    {
+        var wantShift = plan.Shift switch
+        {
+            ShiftAdjust.Press => true,
+            ShiftAdjust.Release => false,
+            _ => shiftHeldAtKeyDown,
+        };
+
+        var shiftDown = IsDown(VK_SHIFT);
+        var shiftVk = IsDown(VK_RSHIFT) ? VK_RSHIFT : VK_LSHIFT;
+        var shiftScan = shiftVk == VK_RSHIFT ? SCAN_RSHIFT : SCAN_LSHIFT;
+
+        var inputs = new List<INPUT>(4);
+
+        if (wantShift && !shiftDown)
+            inputs.Add(Key(shiftVk, shiftScan, down: true));
+
+        if (!wantShift && shiftDown)
+            inputs.Add(Key(shiftVk, shiftScan, down: false));
+
+        inputs.Add(Key(plan.Vk, plan.Scan, down: true));
+        inputs.Add(Key(plan.Vk, plan.Scan, down: false));
+
+        if (wantShift && !shiftDown)
+            inputs.Add(Key(shiftVk, shiftScan, down: false));
+
+        if (!wantShift && shiftDown)
+            inputs.Add(Key(shiftVk, shiftScan, down: true));
+
+        SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
+    }
+
+    private static INPUT Key(ushort vk, ushort scan, bool down)
+    {
+        var input = new INPUT();
+        input.type = 1;
+        input.u.ki.wVk = vk;
+        input.u.ki.wScan = scan;
+        input.u.ki.dwFlags = down ? 0u : 2u; // KEYEVENTF_KEYUP
+        input.u.ki.dwExtraInfo = (IntPtr)InjectTag;
+        return input;
+    }
+
+    public void Dispose()
+    {
+        _enabled = false;
+        Uninstall();
+    }
+}

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KeyMux.Core/KeyMux.Core.csproj" />
+    <Project Path="src/KeyMux.Tray/KeyMux.Tray.csproj" />
+    <Project Path="src/KeyMux.Windows/KeyMux.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KeyMux.Tests/KeyMux.Tests.csproj" />
+  </Folder>
+</Solution>
