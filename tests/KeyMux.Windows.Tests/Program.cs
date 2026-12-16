@@ -74,6 +74,61 @@ static class Program
     private static RawKeyboardEvent KeyUp(string device, ushort scan, ushort vk)
         => new(device, scan, vk, IsKeyDown: false, IsExtended: false);
 
+    /// <summary>既定の出力デバイスの音量（0..1）を読む。コード割り当ての確認用。</summary>
+    private static class Volume
+    {
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+        private class MMDeviceEnumerator { }
+
+        [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IMMDeviceEnumerator
+        {
+            int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+            int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+        }
+
+        [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IMMDevice
+        {
+            int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        }
+
+        [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioEndpointVolume
+        {
+            int RegisterControlChangeNotify(IntPtr pNotify);
+            int UnregisterControlChangeNotify(IntPtr pNotify);
+            int GetChannelCount(out uint pnChannelCount);
+            int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+            int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+            int GetMasterVolumeLevel(out float pfLevelDB);
+            int GetMasterVolumeLevelScalar(out float pfLevel);
+        }
+
+        public static float Get()
+        {
+            var vol = Open();
+            vol.GetMasterVolumeLevelScalar(out var level);
+            return level;
+        }
+
+        public static void Set(float level)
+        {
+            var vol = Open();
+            var ctx = Guid.Empty;
+            vol.SetMasterVolumeLevelScalar(level, ref ctx);
+        }
+
+        private static IAudioEndpointVolume Open()
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            enumerator.GetDefaultAudioEndpoint(0, 0, out var device);
+            var iid = typeof(IAudioEndpointVolume).GUID;
+            device.Activate(ref iid, 23, IntPtr.Zero, out var obj);
+            return (IAudioEndpointVolume)obj;
+        }
+    }
+
     private static int _passed;
     private static int _failed;
 
@@ -165,6 +220,76 @@ static class Program
 
             Console.WriteLine($"remapped={engine.Remapped} last={engine.LastDeviceKey}");
 
+            // メニューキーのコード割り当て。menu+q で音量が下がる。
+            // メニューキーは修飾キーではないので、押している間をフックが覚えている。
+            using var menuHook = new MenuKeyHook { Enabled = true };
+            // テストの前に音量を戻す（0 のままだと下がりようがない）。
+            Volume.Set(0.5f);
+            var volBefore = Volume.Get();
+            InjectDown(0x5D, 0x5D);
+            Pump(80);
+            InjectDown(0x51, 0x10);
+            InjectUp(0x51, 0x10);
+            Pump(80);
+            InjectUp(0x5D, 0x5D);
+            Pump(400);
+            var volAfter = Volume.Get();
+            Console.WriteLine($"volume {volBefore:F3} -> {volAfter:F3} swallowed={menuHook.Swallowed} injected={menuHook.Injected}");
+            Check(volAfter < volBefore, true, "menu+q lowers the volume");
+
+            // メニュー単独なら半角/全角。文字は入らない。
+            box.Text = "";
+            InjectDown(0x5D, 0x5D);
+            Pump(80);
+            InjectUp(0x5D, 0x5D);
+            Pump(300);
+            Check(box.Text, "", "menu alone inserts no text");
+
+            // メニュー + コード表にないキー（A）は、修飾キーとして使ったとみなす。
+            // 半角/全角は注入しない（IME の状態を変えない）。
+            var injectedBefore = menuHook.Injected;
+            InjectDown(0x5D, 0x5D);
+            Pump(80);
+            InjectDown(0x41, 0x1E);
+            InjectUp(0x41, 0x1E);
+            Pump(80);
+            InjectUp(0x5D, 0x5D);
+            Pump(300);
+            Check(menuHook.Injected == injectedBefore, true, "menu+A does not send kanji");
+
+            // Alt を修飾キーにする。Alt は素通しなので Alt+Tab は残る。
+            // e元素（US 割り当て）の Alt 押下中だけ Q を飲み込んで音量ダウン。
+            engine.AltAsModifier = true;
+            Volume.Set(0.5f);
+            var altVolBefore = Volume.Get();
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: true, IsExtended: false));
+            InjectDown(0xA5, 0x38);
+            Pump(80);
+            InjectDown(0x51, 0x10);
+            InjectUp(0x51, 0x10);
+            Pump(80);
+            InjectUp(0xA5, 0x38);
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: false, IsExtended: false));
+            Pump(400);
+            var altVolAfter = Volume.Get();
+            Console.WriteLine($"alt volume {altVolBefore:F3} -> {altVolAfter:F3}");
+            Check(altVolAfter < altVolBefore, true, "alt+q lowers the volume");
+
+            // Alt+Tab はコードにしない（Windows のショートカットを残す）。
+            var altRemappedBefore = engine.Remapped;
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: true, IsExtended: false));
+            InjectDown(0xA5, 0x38);
+            Pump(80);
+            InjectDown(0x09, 0x0F);
+            InjectUp(0x09, 0x0F);
+            Pump(80);
+            InjectUp(0xA5, 0x38);
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: false, IsExtended: false));
+            Pump(300);
+            Check(engine.Remapped == altRemappedBefore, true, "alt+Tab is not remapped");
+
+            StartupTests.Run((actual, expected, name) => Check(actual, expected, name));
+
             form.Close();
         };
 
@@ -211,7 +336,35 @@ static class Program
         }
     }
 
+    private static void Check(bool actual, bool expected, string name)
+    {
+        if (actual == expected)
+        {
+            _passed++;
+            Console.WriteLine($"  ok   {name}");
+        }
+        else
+        {
+            _failed++;
+            Console.WriteLine($"  FAIL {name} (expected={expected}, actual={actual})");
+        }
+    }
+
     private static void InjectVk(ushort vk, ushort scan) => InjectVkTagged(vk, scan, 0);
+
+    private static void InjectDown(ushort vk, ushort scan) => InjectKey(vk, scan, down: true);
+
+    private static void InjectUp(ushort vk, ushort scan) => InjectKey(vk, scan, down: false);
+
+    private static void InjectKey(ushort vk, ushort scan, bool down)
+    {
+        var inputs = new INPUT[1];
+        inputs[0].type = 1;
+        inputs[0].u.ki.wVk = vk;
+        inputs[0].u.ki.wScan = scan;
+        inputs[0].u.ki.dwFlags = down ? 0u : 2u;
+        SendInput(1, inputs, Marshal.SizeOf<INPUT>());
+    }
 
     private static void InjectVkTagged(ushort vk, ushort scan, long tag)
     {
@@ -227,5 +380,41 @@ static class Program
         inputs[1].u.ki.dwFlags = 2;
         inputs[1].u.ki.dwExtraInfo = (IntPtr)tag;
         SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
+}
+
+/// <summary>スタートアップ登録の自己テスト。実際の Run キーを触るので、元の状態に戻す。</summary>
+static class StartupTests
+{
+    public static void Run(Action<bool, bool, string> check)
+    {
+        Console.WriteLine("StartupRegistration");
+
+        var before = StartupRegistration.IsEnabled();
+
+        try
+        {
+            StartupRegistration.Enable();
+            check(StartupRegistration.IsEnabled(), true, "enable registers startup");
+
+            StartupRegistration.Disable();
+            check(StartupRegistration.IsEnabled(), false, "disable removes startup");
+
+            var toggled = StartupRegistration.Toggle();
+            check(toggled, true, "toggle from off turns on");
+            check(StartupRegistration.IsEnabled(), true, "toggle on is registered");
+
+            toggled = StartupRegistration.Toggle();
+            check(toggled, false, "toggle from on turns off");
+            check(StartupRegistration.IsEnabled(), false, "toggle off is removed");
+        }
+        finally
+        {
+            // 元の状態に戻す。
+            if (before)
+                StartupRegistration.Enable();
+            else
+                StartupRegistration.Disable();
+        }
     }
 }

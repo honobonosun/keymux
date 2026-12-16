@@ -38,6 +38,8 @@ public sealed class RemapEngine : IDisposable
     private const ushort VK_RWIN = 0x5C;
     private const ushort VK_LSHIFT = 0xA0;
     private const ushort VK_RSHIFT = 0xA1;
+    private const ushort VK_LMENU = 0xA4;
+    private const ushort VK_RMENU = 0xA5;
     private const ushort SCAN_LSHIFT = 0x2A;
     private const ushort SCAN_RSHIFT = 0x36;
 
@@ -136,6 +138,15 @@ public sealed class RemapEngine : IDisposable
     private bool _enabled;
     private System.Windows.Forms.Timer? _timer;
 
+    /// <summary>Alt を押したデバイス。Alt は素通しするので、RawInput でデバイスが分かる。</summary>
+    private string? _altDeviceKey;
+
+    /// <summary>Alt のコードで keydown を飲み込んだキー。keyup も飲み込むために覚えておく。</summary>
+    private readonly HashSet<ushort> _altSwallowed = new();
+
+    /// <summary>Alt を修飾キーとして扱うか（トレイのトグル）。</summary>
+    public bool AltAsModifier { get; set; }
+
     /// <summary>飲み込んで変換した回数。</summary>
     public int Remapped { get; private set; }
 
@@ -145,6 +156,14 @@ public sealed class RemapEngine : IDisposable
     /// <summary>RawInput のイベントを取り込む。飲み込まない入力だけが来る。</summary>
     public void Observe(RawKeyboardEvent e)
     {
+        // Alt は素通ししているので、RawInput で押したデバイスが分かる。
+        // これが分かっている間だけ、そのデバイスの Alt を修飾キーとして扱う。
+        if (e.VKey == VK_MENU || e.VKey == VK_LMENU || e.VKey == VK_RMENU)
+        {
+            _altDeviceKey = e.IsKeyDown ? e.DeviceKey : null;
+            return;
+        }
+
         if (e.IsKeyDown)
         {
             _lastDeviceKey = e.DeviceKey;
@@ -243,6 +262,23 @@ public sealed class RemapEngine : IDisposable
             var isDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             var scan = (ushort)k.scanCode;
 
+            // Alt を修飾キーとして使う（Alt は素通し。Alt+Tab を壊さないため）。
+            // Alt を押したデバイスが US 割り当てのときだけ、コードのキーを飲み込んで注入する。
+            if (AltAsModifier && isDown && _altDeviceKey is not null
+                && LayoutFor(_altDeviceKey) == DeviceLayout.Us
+                && MenuChordMap.TryGetForAlt((ushort)k.vkCode, out var altChord))
+            {
+                Remapped++;
+                _altSwallowed.Add((ushort)k.vkCode);
+                InjectChord(altChord);
+                return (IntPtr)1;
+            }
+
+            // 飲み込んだコードのキーの up も飲み込む。
+            // アプリに keydown なしの keyup だけを渡さない。
+            if (!isDown && _altSwallowed.Remove((ushort)k.vkCode))
+                return (IntPtr)1;
+
             if (isDown)
             {
                 // Ctrl / Alt / Win と同時押しはショートカット。触らない。
@@ -327,6 +363,17 @@ public sealed class RemapEngine : IDisposable
         SendInput(2, inputs, Marshal.SizeOf<INPUT>());
     }
 
+    /// <summary>Alt のコードで出したメディア / 矢印キーを注入する。</summary>
+    private static void InjectChord(MenuChordKey chord)
+    {
+        var flags = chord.Extended ? 0x0001u : 0u; // KEYEVENTF_EXTENDEDKEY
+
+        var inputs = new INPUT[2];
+        inputs[0] = Key(chord.Vk, chord.Scan, down: true, flags);
+        inputs[1] = Key(chord.Vk, chord.Scan, down: false, flags);
+        SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
+
     /// <summary>
     /// 変換した文字を注入する。シフトは「注入する時点の状態」を見て合わせる。
     /// キーを離した時点で注入するので、押した時点のシフト状態とは変わっていることがある。
@@ -364,13 +411,13 @@ public sealed class RemapEngine : IDisposable
         SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
     }
 
-    private static INPUT Key(ushort vk, ushort scan, bool down)
+    private static INPUT Key(ushort vk, ushort scan, bool down, uint flags = 0u)
     {
         var input = new INPUT();
         input.type = 1;
         input.u.ki.wVk = vk;
         input.u.ki.wScan = scan;
-        input.u.ki.dwFlags = down ? 0u : 2u; // KEYEVENTF_KEYUP
+        input.u.ki.dwFlags = flags | (down ? 0u : 2u); // KEYEVENTF_KEYUP
         input.u.ki.dwExtraInfo = (IntPtr)InjectTag;
         return input;
     }

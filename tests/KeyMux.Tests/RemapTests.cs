@@ -115,3 +115,49 @@ static class DeviceAssignmentStoreTests
         }
     }
 }
+
+static class MenuChordMapTests
+{
+    public static void Run()
+    {
+        Console.WriteLine("MenuChordMap");
+
+        // 音量: Tab ミュート / Q ダウン / W アップ
+        Program.Check(MenuChordMap.TryGet(0x09, out var mute), "menu+Tab is a chord");
+        Program.CheckEqual((ushort)0xAD, mute.Vk, "menu+Tab is VK_VOLUME_MUTE");
+        Program.Check(MenuChordMap.TryGet(0x51, out var down), "menu+Q is a chord");
+        Program.CheckEqual((ushort)0xAE, down.Vk, "menu+Q is VK_VOLUME_DOWN");
+        Program.Check(MenuChordMap.TryGet(0x57, out var up), "menu+W is a chord");
+        Program.CheckEqual((ushort)0xAF, up.Vk, "menu+W is VK_VOLUME_UP");
+
+        // 再生: E 戻る / R 再生・一時停止 / T 次
+        Program.Check(MenuChordMap.TryGet(0x45, out var prev), "menu+E is a chord");
+        Program.CheckEqual((ushort)0xB1, prev.Vk, "menu+E is VK_MEDIA_PREV_TRACK");
+        Program.Check(MenuChordMap.TryGet(0x52, out var play), "menu+R is a chord");
+        Program.CheckEqual((ushort)0xB3, play.Vk, "menu+R is VK_MEDIA_PLAY_PAUSE");
+        Program.Check(MenuChordMap.TryGet(0x54, out var next), "menu+T is a chord");
+        Program.CheckEqual((ushort)0xB0, next.Vk, "menu+T is VK_MEDIA_NEXT_TRACK");
+
+        // 矢印: J 左 / K 下 / L 右 / I 上
+        Program.Check(MenuChordMap.TryGet(0x4A, out var left), "menu+J is a chord");
+        Program.CheckEqual((ushort)0x25, left.Vk, "menu+J is VK_LEFT");
+        Program.Check(MenuChordMap.TryGet(0x4B, out var downArrow), "menu+K is a chord");
+        Program.CheckEqual((ushort)0x28, downArrow.Vk, "menu+K is VK_DOWN");
+        Program.Check(MenuChordMap.TryGet(0x4C, out var right), "menu+L is a chord");
+        Program.CheckEqual((ushort)0x27, right.Vk, "menu+L is VK_RIGHT");
+        Program.Check(MenuChordMap.TryGet(0x49, out var upArrow), "menu+I is a chord");
+        Program.CheckEqual((ushort)0x26, upArrow.Vk, "menu+I is VK_UP");
+
+        // 割り当ての無いキーはコードではない。
+        Program.Check(!MenuChordMap.IsChordKey(0x41), "letter 'A' is not a chord key");
+        Program.Check(!MenuChordMap.TryGet(0x41, out _), "letter 'A' yields no chord");
+
+        // Alt のコード表は Tab を含めない（Alt+Tab を壊さない）。
+        Program.Check(!MenuChordMap.TryGetForAlt(0x09, out _), "alt+Tab is not a chord (Alt+Tab stays)");
+        Program.Check(MenuChordMap.TryGetForAlt(0x51, out var altDown), "alt+Q is a chord");
+        Program.CheckEqual((ushort)0xAE, altDown.Vk, "alt+Q is VK_VOLUME_DOWN");
+        Program.Check(MenuChordMap.TryGetForAlt(0x57, out var altUp), "alt+W is a chord");
+        Program.CheckEqual((ushort)0xAF, altUp.Vk, "alt+W is VK_VOLUME_UP");
+        Program.Check(!MenuChordMap.TryGetForAlt(0x41, out _), "alt+A yields no chord");
+    }
+}

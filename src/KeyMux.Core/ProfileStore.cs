@@ -52,7 +52,8 @@ public sealed record ProfileDocument(
     IReadOnlyList<KeyboardLayoutProfile> Profiles,
     ManagedEntries Managed,
     string? ActiveProfileId,
-    bool MenuKeyAsKanji = false)
+    bool MenuKeyAsKanji = false,
+    bool AltAsModifier = false)
 {
     public static ProfileDocument Default() => new(
         new[]
@@ -62,5 +63,6 @@ public sealed record ProfileDocument(
         },
         ManagedEntries.Empty,
         null,
-        MenuKeyAsKanji: false);
+        MenuKeyAsKanji: false,
+        AltAsModifier: false);
 }

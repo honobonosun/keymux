@@ -20,6 +20,7 @@ static class Program
         UsJisMapTests.Run();
         DeviceKeyTests.Run();
         DeviceAssignmentStoreTests.Run();
+        MenuChordMapTests.Run();
 
         Console.WriteLine();
         Console.WriteLine($"passed={_passed} failed={_failed}");

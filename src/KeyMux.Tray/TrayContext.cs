@@ -14,6 +14,8 @@ public sealed class TrayContext : ApplicationContext
     private readonly LayoutSwitcher _switcher;
     private readonly MenuKeyHook _hook;
     private readonly ToolStripMenuItem _menuKeyToggle;
+    private readonly ToolStripMenuItem _altModifierToggle;
+    private readonly ToolStripMenuItem _startupToggle;
     private readonly RemapEngine _remap;
     private readonly RawInputSource _rawInput;
     private readonly RawInputWindow _rawInputWindow;
@@ -46,6 +48,18 @@ public sealed class TrayContext : ApplicationContext
         };
         _menuKeyToggle.Click += (_, _) => ToggleMenuKey();
 
+        _altModifierToggle = new ToolStripMenuItem("Alt を修飾キーにする")
+        {
+            CheckOnClick = false,
+        };
+        _altModifierToggle.Click += (_, _) => ToggleAltModifier();
+
+        _startupToggle = new ToolStripMenuItem("PC 起動時に自動で立ち上げる")
+        {
+            CheckOnClick = false,
+        };
+        _startupToggle.Click += (_, _) => ToggleStartup();
+
         var settings = new ToolStripMenuItem("キーボードの割り当て...");
         settings.Click += (_, _) => OpenSettings();
 
@@ -54,10 +68,17 @@ public sealed class TrayContext : ApplicationContext
 
         _menu = new ContextMenuStrip();
         _menu.Items.Add(_menuKeyToggle);
+        _menu.Items.Add(_altModifierToggle);
+        _menu.Items.Add(_startupToggle);
         _menu.Items.Add(settings);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(exit);
-        _menu.Opening += (_, _) => _menuKeyToggle.Checked = _switcher.MenuKeyAsKanji;
+        _menu.Opening += (_, _) =>
+        {
+            _menuKeyToggle.Checked = _switcher.MenuKeyAsKanji;
+            _altModifierToggle.Checked = _switcher.AltAsModifier;
+            _startupToggle.Checked = StartupRegistration.IsEnabled();
+        };
 
         _icon = new NotifyIcon
         {
@@ -69,6 +90,7 @@ public sealed class TrayContext : ApplicationContext
 
         // 保存済みのトグル状態を起動時に反映する。
         _switcher.ApplyMenuKeyToggle();
+        _remap.AltAsModifier = _switcher.AltAsModifier;
     }
 
     private void ToggleMenuKey()
@@ -77,6 +99,32 @@ public sealed class TrayContext : ApplicationContext
         {
             _switcher.MenuKeyAsKanji = !_switcher.MenuKeyAsKanji;
             _menuKeyToggle.Checked = _switcher.MenuKeyAsKanji;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "KeyMux", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ToggleAltModifier()
+    {
+        try
+        {
+            _switcher.AltAsModifier = !_switcher.AltAsModifier;
+            _remap.AltAsModifier = _switcher.AltAsModifier;
+            _altModifierToggle.Checked = _switcher.AltAsModifier;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "KeyMux", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ToggleStartup()
+    {
+        try
+        {
+            _startupToggle.Checked = StartupRegistration.Toggle();
         }
         catch (Exception ex)
         {

@@ -59,6 +59,17 @@ public sealed class LayoutSwitcher
     /// <summary>保存済みのトグル状態をフックへ反映する（起動時）。</summary>
     public void ApplyMenuKeyToggle() => _hook.Enabled = _document.MenuKeyAsKanji;
 
+    /// <summary>Alt を修飾キーとして扱うか。プロファイルとは独立したトグル。</summary>
+    public bool AltAsModifier
+    {
+        get => _document.AltAsModifier;
+        set
+        {
+            _document = _document with { AltAsModifier = value };
+            _store.Save(_document);
+        }
+    }
+
     /// <summary>
     /// プロファイルを切り替える。
     /// 1. 全プロファイルを Preload に揃える（差分のみ）
