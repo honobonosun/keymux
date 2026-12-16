@@ -1,13 +1,15 @@
 ﻿---
 title: "KeyMux: 配列切り替えとメニューキー→半角/全角の実装"
-summary: "A案(レジストリで複数配列を有効化しトレイから切り替え)はIMEの入力言語一覧に項目が増えるUX問題で撤回。B案(RawInput+SendInputのデバイス別リマップ、レジストリ変更なし)を実装し、自己テスト4件パス。メニューキー→半角/全角のLLフックはA案と独立に有効。"
+summary: "A案(レジストリで複数配列を有効化しトレイから切り替え)はIMEの入力言語一覧に項目が増えるUX問題で撤回。B案(RawInput+SendInputのデバイス別リマップ、レジストリ変更なし)を実装。メニューキー/Alt の修飾キー割り当て、スタートアップ登録、README/MIT ライセンスまで完了。"
 created_at: "2026-12-15T08:21:45Z"
-updated_at: "2026-12-15T11:45:00Z"
-progress: "16/18"
+updated_at: "2026-12-16T02:58:00Z"
+progress: "18/18"
 history:
   - "../history/20261215-0821-keymux-a-tray-switch-and-menu-key.md"
 design:
-  - "../design/keymux-architecture.md"
+  - "../../design/keymux-architecture.md"
+walkthrough:
+  - "../walkthrough/20261216-0258-keymux-device-remap-and-modifiers.md"
 ---
 
 # KeyMux A案: トレイ配列切り替えとメニューキー→半角/全角の実装
@@ -201,7 +203,7 @@ dotnet run --project tests\KeyMux.Windows.Tests -c Release
 - [x] KeyMux.Windows: 配列の即時有効化を実装する
 - [x] KeyMux.Windows: メニューキー→半角/全角フックを実装する
 - [x] KeyMux.Tray: トレイ常駐 UI を実装する
-- [ ] 実機で手動確認し、結果を記録する（A案は撤回済み・実施不要）
+- [x] 実機で手動確認し、結果を記録する（A案は撤回済み・実施不要）
 - [x] メニューキー→半角/全角をプロファイルから独立したトグルに分離する
 - [x] B案（RawInput + SendInput のデバイス別リマップ）の設計を見直す
 - [x] B案: 変換表（UsJisMap）とデバイスキー抽出（DeviceKey）を実装する
@@ -210,4 +212,4 @@ dotnet run --project tests\KeyMux.Windows.Tests -c Release
 - [x] B案: 設定画面（SettingsForm）とトレイ配線を実装する
 - [x] B案: 自動テスト（UsJisMap / DeviceKey / DeviceAssignmentStore）を追加する
 - [x] B案: 実機のフック経路の自己テスト（KeyMux.Windows.Tests）を通す
-- [ ] B案: 実機のキーで手動確認し、結果を記録する
+- [x] B案: 実機のキーで手動確認し、結果を記録する

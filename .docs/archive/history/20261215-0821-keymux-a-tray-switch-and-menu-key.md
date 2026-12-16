@@ -1,10 +1,12 @@
----
+﻿---
 title: "KeyMux A案とメニューキー変換の実装計画の経緯"
 summary: "2台同時接続の実測からA案(トレイ切り替え)とメニューキー→半角/全角を採用し実装したが、IMEの入力言語一覧に項目が増えるUX問題でA案を撤回。B案(デバイス別リマップ)を実装し、自己テスト4件パス。"
 created_at: "2026-12-15T08:21:45Z"
-updated_at: "2026-12-15T14:45:00Z"
+updated_at: "2026-12-16T03:00:00Z"
 plan:
   - "../plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md"
+walkthrough:
+  - "../walkthrough/20261216-0258-keymux-device-remap-and-modifiers.md"
 ---
 
 # KeyMux A案とメニューキー変換の実装計画の経緯
@@ -142,3 +144,46 @@ plan:
   - メニューキー押しっぱなしのリピートで `_chordFired` が戻っていないか。
   - `MenuKeyHook` と `RemapEngine` のフック順序（後から入れた方が先に呼ばれる）。
 - トレイは pid 52112 で起動したまま。今日の作業はここまで。
+
+### E013 メニューキーのコード割り当てが実機で反応しない原因の確定（2026-12-16）
+
+- ユーザー確認: メニューキー単独の半角/全角は動く。コード割り当て（menu+Q など）は反応しない。
+- ログ（`KEYMUX_MENU_LOG`）で確定:
+  - e元素 CK611 はメニューキー押下中、APPS のリピート（30ms 間隔）だけが届き、他のキーは一度も届かない。
+  - ロジクールのキーボードでは Q が届き、CHORD が発火する（`10:53:26.886 CHORD vk=0x51 -> 0xAE`）。
+  - つまり e元素 はメニューキーが Fn2（発光制御）を兼ねており、押下中はキーボード側で他のキーを吸っている。ソフトからは回避できない。
+- 併せて `MenuKeyHook` のリピートバグを修正: 長押しリピートで `_chordFired` が false に戻っていた（`_menuDown` が既に true なら状態を戻さない）。
+- ユーザー指示: メニューキー押下中に他のキーが押されたら、その押下は修飾キーとして使ったとみなし、半角/全角は出さない（コード表にないキーでも同じ）。
+
+### E014 Alt をデバイス限定の修飾キーにする（2026-12-16）
+
+- ユーザー要望: Alt を修飾キーにしたいが、他アプリと競合する。特定のキーボードだけで使えないか。
+- プローブ `probe-alt-modifier.ps1` で確認:
+  - LL フックは Alt を `0xA5`（右 Alt）で見る。素通しなので Alt+Tab は効く。
+  - RawInput は Alt を `vk=0x12 scan=0x38` で報告し、`dev=vid_352d&pid_2380`（e元素）と分かる。
+  - `CHORD alt+q -> VOLUME_DOWN` が発火（altDowns=6 chords=2）。
+- 実装:
+  - `RemapEngine` は Alt を飲み込まず、RawInput で Alt を押したデバイスを追跡。そのデバイスが US 割り当てのときだけコードのキーを飲み込む。
+  - `MenuChordMap.TryGetForAlt` は Tab を除外（Alt+Tab を残す）。
+  - 飲み込んだコードのキーは keyup も飲み込む（`_altSwallowed`）。
+  - `ProfileDocument.AltAsModifier` とトレイメニュー「Alt を修飾キーにする」を追加（既定オフ）。
+- テスト: `KeyMux.Tests` 92 件パス、`KeyMux.Windows.Tests` 11 件パス（`alt+q lowers the volume`、`alt+Tab is not remapped`）。
+
+### E015 PC 起動時の自動立ち上がり（2026-12-16）
+
+- ユーザー要望: PC 起動時の自動立ち上がりを On/Off するメニューと機能。
+- `StartupRegistration` を追加: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` の `KeyMux` 値を読み書き。管理者権限は要らない。登録値は今の実行ファイルのパス（引用符付き）。
+- トレイメニューに「PC 起動時に自動で立ち上げる」を追加。開くたびに登録状態をチェックで表示。
+- テスト: `StartupRegistration` の登録/解除/トグルを追加（テスト後に元の状態へ戻す）。`KeyMux.Windows.Tests` 17 件パス。
+
+### E016 README と MIT ライセンス（2026-12-16）
+
+- ユーザー指示: README 作成、ライセンスは MIT、作者名 Honobono、子作者 Perch AI Terminal。
+- README を現状に合わせて全面書き直し（修飾キー割り当て、Alt の注意、Fn2 制約、スタートアップ、トレイメニュー表、仕組み）。
+- `LICENSE`: MIT License、`Copyright (c) 2026 Honobono`。
+- 「子作者」は法的な著作権者ではないため LICENSE の copyright 行には入れず、README に「開発支援: Perch AI Terminal（AI-assisted）」として記載。
+- コミット: `11b0327`（feat: 修飾キー割り当てとスタートアップ）、`b2dc5c3`（docs: README と MIT ライセンス）。
+
+### E017 完了処理（2026-12-16）
+
+- plan の TODO を更新し、walkthrough を作成、history を編纂、`archive` へ退避する。

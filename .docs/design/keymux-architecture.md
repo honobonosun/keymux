@@ -4,7 +4,9 @@ summary: "A案(レジストリで複数配列を有効化しトレイから切�
 created_at: "2026-12-15T08:21:45Z"
 updated_at: "2026-12-15T11:40:00Z"
 plan:
-  - "../plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md"
+  - "../archive/plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md"
+walkthrough:
+  - "../archive/walkthrough/20261216-0258-keymux-device-remap-and-modifiers.md"
 ---
 
 # KeyMux の配列切り替えとメニューキー変換の仕様
@@ -112,5 +114,5 @@ Windows の配列はユーザー単位（`HKCU`）でフォアグラウンドの
 
 - `docs/verification-2026-12-14.md`: 配列はデバイス単位で縛れない。プロセス内切り替えは可能。
 - `docs/verification-2026-12-15.md`: 2 台同時接続の実測。RawInput でのデバイス判別、メニューキー変換の経路確認。
-- 計画: `../plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md`
-- 経緯: `../history/20261215-0821-keymux-a-tray-switch-and-menu-key.md`
+- 計画: `../archive/plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md`
+- 経緯: `../archive/history/20261215-0821-keymux-a-tray-switch-and-menu-key.md`
