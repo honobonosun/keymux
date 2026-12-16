@@ -1,8 +1,8 @@
 ---
 title: "KeyMux の配列切り替えとメニューキー変換の仕様"
-summary: "A案(レジストリで複数配列を有効化しトレイから切り替え)はIMEの入力言語一覧に項目が増えるため撤回。B案(RawInput+SendInputのデバイス別リマップ、レジストリ変更なし)を実装。メニューキー→半角/全角のLLフックは維持。"
+summary: "A案(レジストリで複数配列を有効化しトレイから切り替え)はIMEの入力言語一覧に項目が増えるため撤回。B案(RawInput+SendInputのデバイス別リマップ、レジストリ変更なし)を実装。メニューキー→半角/全角のLLフック、メニューキー/Alt の修飾キー割り当て、スタートアップ登録を維持。"
 created_at: "2026-12-15T08:21:45Z"
-updated_at: "2026-12-15T11:40:00Z"
+updated_at: "2026-12-16T03:05:00Z"
 plan:
   - "../archive/plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md"
 walkthrough:
@@ -38,13 +38,45 @@ Windows の配列はユーザー単位（`HKCU`）でフォアグラウンドの
 ### 変換の仕組み
 
 - **LL フックは飲み込めるがデバイスが分からない。RawInput はデバイスが分かるが、フックで飲み込んだ入力は届かない**（2026-12-15 実測）。
-- そこで RawInput で「最後に打鍵したデバイス」を覚えておき、LL フックが飲み込むときにそのデバイスの割り当てを見る。文字キーや修飾キーは飲み込まないので、打鍵のたびにデバイスが更新される。
+- **フックが呼ばれた時点では、同じキーの `WM_INPUT` はまだ届いていない**（keydown のフック時は 0 件、keyup のフック時には keydown の分が 1 件。`probe-hook-queue.ps1`）。「最後に打鍵したデバイス」で即断すると、キーボードを持ち替えた直後の 1 打鍵を必ず前の割り当てで判断する。
+- そこで、US と JIS で結果が違う記号キーは **keydown を飲み込んで保留し、keyup を素通しして届く `WM_INPUT` でデバイスを確定してから注入する**。
+- 保留は keydown の順に並べ、先頭から確定させる（打鍵の順序を崩さない）。一定時間（250ms）`WM_INPUT` が来なければ元のキーとして送り直す。
 - `RIDEV_NOLEGACY` は使わない。付けると `SendInput` の注入までアプリに届かなくなる（実測）。
-- US 割り当てのキーボードで、US と JIS で結果が違う記号キーだけを飲み込み、JIS 配列で同じ文字を出す `(VK, スキャン, シフト)` を `SendInput` で注入する。
+- US 割り当てのキーボードで、JIS 配列で同じ文字を出す `(VK, スキャン, シフト)` を `SendInput` で注入する。違えば元のキーを送り直す。
 - 注入には `dwExtraInfo = 0x4B4D0002` のマーカーを付け、フックが自分の注入を再処理しないようにする。
 - シフトの押し直しは、実際に押されている側（左/右）を触る。
+- Ctrl / Alt / Win と同時押しのショートカットは触らない。
 - 拡張スキャンコード（E0 付き）は変換対象にしない。Fn+W の矢印トグルはファームウェア側で完結するので素通し。
 - 変換表は `UsJisMap`（`src/KeyMux.Core/UsJisMap.cs`）。JIS と結果が同じキーは `null` を返して素通しする。
+
+### メニューキー → 半角/全角
+
+- 配列プロファイルとは独立したトグル（`ProfileDocument.MenuKeyAsKanji`、既定 false）。トレイメニューの「メニューキーを半角/全角にする」で切り替え、`profiles.json` に保存して起動時に反映する。
+- `WH_KEYBOARD_LL` フックで `vkCode == 0x5D`（VK_APPS）の down/up を飲み込み、**離したとき**に `SendInput` で VK_KANJI（0x19）を注入する。
+- メニューキーを押している間に他のキーが押されたら、その押下は「修飾キーとして使った」とみなし、半角/全角は出さない（コード表にないキーでも同じ）。
+- 長押しのリピートでは状態を戻さない（`_menuDown` が既に true なら `_chordFired` を戻さない）。
+- 注入する `INPUT` の `dwExtraInfo` にマーカー `0x4B4D0001` を付け、フックが自分の注入を再処理しないようにする。
+- メニューキー本来の機能は失われる（要件どおり）。
+- IME 状態の観測は `ImmGetContext` にフォーカスされた子ウィンドウのハンドルを渡す。トップレベルハンドルでは `imc=NULL` になる。
+- IME 非対応ウィンドウ（例: WinUI のメモ帳）では切り替わらない。
+
+### 修飾キー + 文字キーの割り当て
+
+- `MenuChordMap`（`src/KeyMux.Core/MenuChordMap.cs`）: 修飾キー + 文字キー → 出力（VK / スキャン / 拡張キーか）。
+  - Tab ミュート / Q ダウン / W アップ / E 戻る / R 再生・一時停止 / T 次 / J K L I 矢印。
+- メニューキー: 押している間に対応キーが down したらコードを注入。コードのキーは keyup も飲み込む。
+- Alt: **Alt は飲み込まず素通し**（Alt+Tab などのショートカットを壊さないため）。RawInput で Alt を押したデバイスを追跡し、そのデバイスが US 割り当てのときだけコードのキーを飲み込む。
+  - `MenuChordMap.TryGetForAlt` は Tab を除外（Alt+Tab を残す）。
+  - 飲み込んだコードのキーは keyup も飲み込む（`_altSwallowed`）。
+  - トレイメニューの「Alt を修飾キーにする」で切り替え（`ProfileDocument.AltAsModifier`、既定 false）。
+- メディアと矢印は拡張キー（`KEYEVENTF_EXTENDEDKEY`）で送る。
+- 制約: 一部のキーボード（e元素 CK611）はメニューキーが Fn2 を兼ねており、押下中は他のキーが PC に届かない。この場合メニューキーのコードは動かない（Alt で回避）。
+
+### スタートアップ登録
+
+- `StartupRegistration`（`src/KeyMux.Windows/StartupRegistration.cs`）: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` の `KeyMux` 値を読み書きする。管理者権限は要らない。
+- 登録値は今の実行ファイルのパス（引用符付き）。
+- トレイメニューの「PC 起動時に自動で立ち上げる」で登録/解除。開くたびに登録状態をチェックで表示する。
 
 ## 採用した仕様（A案・撤回済み）
 
@@ -76,31 +108,28 @@ Windows の配列はユーザー単位（`HKCU`）でフォアグラウンドの
 - 書き込み後に `LoadKeyboardLayout` / `ActivateKeyboardLayout` で現在のスレッドに適用する。
 - プロセス内での切り替えは軽い（`docs/verification-2026-12-14.md` §4）。他プロセスへの波及は実機で確認する。
 
-### メニューキー → 半角/全角
-
-- 配列プロファイルとは独立したトグル（`ProfileDocument.MenuKeyAsKanji`、既定 false）。トレイメニューの「メニューキーを半角/全角にする」で切り替え、`profiles.json` に保存して起動時に反映する。プロファイル切り替えでは状態を変えない。
-- `WH_KEYBOARD_LL` フックで `vkCode == 0x5D`（VK_APPS）の down/up を飲み込む。
-- down を飲み込んだときに `SendInput` で VK_KANJI（0x19）を注入する。
-- 注入する `INPUT` の `dwExtraInfo` にマーカー `0x4B4D0001` を付け、フックが自分の注入を再処理しないようにする。
-- メニューキー本来の機能は失われる（要件どおり）。
-- IME 状態の観測は `ImmGetContext` にフォーカスされた子ウィンドウのハンドルを渡す。トップレベルハンドルでは `imc=NULL` になる。
-- IME 非対応ウィンドウ（例: WinUI のメモ帳）では切り替わらない。
-
 ## 期待結果と確認方法
 
 | 期待結果 | 確認方法 |
 |---|---|
-| US 割り当てのキーボードで `=` が `=` になる（`^` にならない） | 自己テスト `tests/KeyMux.Windows.Tests` の 4 項目 |
+| US 割り当てのキーボードで `=` が `=` になる（`^` にならない） | 自己テスト `tests/KeyMux.Windows.Tests` |
 | US 割り当てのキーボードで `]` `[` `\` が US 配列どおりになる | 同上 |
 | JIS 割り当てのキーボードは素通し | 手動確認（JIS キーボードで `^` `@` など） |
-| メニューキーで IME が切り替わる | テキストボックスで IME の open 状態を確認 |
+| JIS の半角/全角が `` ` `` にならない | 自己テスト（`JIS kanji key stays kanji`） |
+| メニューキーの注入を再処理しない | 自己テスト（`menu-key injection is not remapped`） |
+| メニューキーで IME が切り替わる（離したとき） | 手動確認 + 自己テスト（`menu alone inserts no text`） |
+| メニュー + 文字キーで音量・再生・矢印が出る | 自己テスト（`menu+q lowers the volume`） |
+| Alt + 文字キーで音量・再生・矢印が出る | 自己テスト（`alt+q lowers the volume`） |
+| Alt+Tab は壊れない | 自己テスト（`alt+Tab is not remapped`） |
+| スタートアップ登録の登録/解除/トグル | 自己テスト（`StartupRegistration`） |
 | 変換表が正しい | `tests/KeyMux.Tests` の `UsJisMap` テスト |
 | デバイスキーの抽出が正しい | `tests/KeyMux.Tests` の `DeviceKey` テスト |
+| コード表が正しい | `tests/KeyMux.Tests` の `MenuChordMap` テスト |
 
 ## 実装・検証との対応
 
-- 実装済み（B案）: `DeviceKey` / `UsJisMap` / `DeviceAssignmentStore`（Core）、`RawInputSource` / `RawInputWindow` / `RemapEngine`（Windows）、`SettingsForm` / `TrayContext`（Tray）。
-- 自動テスト: `tests/KeyMux.Tests` 64 件パス、`tests/KeyMux.Windows.Tests` 4 件パス（実機のフック経路）。
+- 実装済み（B案）: `DeviceKey` / `UsJisMap` / `MenuChordMap` / `DeviceAssignmentStore`（Core）、`RawInputSource` / `RawInputWindow` / `RemapEngine` / `MenuKeyHook` / `StartupRegistration`（Windows）、`SettingsForm` / `TrayContext`（Tray）。
+- 自動テスト: `tests/KeyMux.Tests` 92 件パス、`tests/KeyMux.Windows.Tests` 17 件パス（実機のフック経路）。
 - 確認済み（プローブによる実測）:
   - 2 台同時接続でも配列は増えない（`docs/verification-2026-12-15.md` §1）。
   - RawInput は 2 台を別デバイスとして区別できる（同 §2、§3）。
@@ -108,7 +137,12 @@ Windows の配列はユーザー単位（`HKCU`）でフォアグラウンドの
   - LL フック + `SendInput` VK_KANJI で IME が切り替わる（同 §7）。
   - LL フックで飲み込むと `WM_INPUT` は届かない（同 §8）。
   - `RIDEV_NOLEGACY` は `SendInput` の注入も止める（同 §8）。
-- 未確認: 実機での手動確認（US/JIS の実キーでの打鍵、トレイの設定画面操作）。
+  - フック時点では同じキーの `WM_INPUT` はまだ届かない（`probe-hook-queue.ps1`）。
+  - keydown だけ飲み込んでも keyup の `WM_INPUT` は届く（`probe-swallow-downonly.ps1`）。
+  - Alt は素通しでも RawInput でデバイスが分かる（`probe-alt-modifier.ps1`）。
+  - e元素 CK611 はメニューキー押下中に他のキーが届かない（Fn2）。
+- 確認済み（実機の手動確認）: US キーボードの記号が US 配列どおりに入る。JIS キーボードは従来どおり。
+  メニューキー単独の半角/全角が動く。ロジクールのメニューキー + Q で音量が下がる。
 
 ## 判断の根拠
 
