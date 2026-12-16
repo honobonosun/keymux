@@ -108,10 +108,73 @@ static class DeviceAssignmentStoreTests
             Program.CheckEqual(DeviceLayout.Us, back[0].Layout, "round trip keeps US layout");
             Program.CheckEqual("vid_352d&pid_2380", back[0].DeviceKey, "round trip keeps device key");
             Program.CheckEqual(DeviceLayout.Jis, back[1].Layout, "round trip keeps JIS layout");
+
+            // エイリアスの往復
+            store.Save(new[]
+            {
+                new DeviceAssignment("vid_352d&pid_2380", DeviceLayout.Us, "e元素"),
+            });
+            var withAlias = store.Load();
+            Program.CheckEqual("e元素", withAlias[0].Alias, "alias round trip");
+            Program.CheckEqual("e元素", withAlias[0].DisplayName, "display name uses alias");
+            Program.CheckEqual(2, withAlias.Count, "merge save keeps the other device");
+
+            // 空文字のエイリアスは未設定に正規化される
+            store.Save(new[]
+            {
+                new DeviceAssignment("vid_352d&pid_2380", DeviceLayout.Us, "   "),
+            });
+            var cleared = store.Load().First(a => a.DeviceKey == "vid_352d&pid_2380");
+            Program.Check(cleared.Alias is null, "blank alias is normalized to null");
+            Program.CheckEqual("vid_352d&pid_2380", cleared.DisplayName, "display name falls back to device key");
+
+            // alias の無い旧形式が読める
+            File.WriteAllText(
+                Path.Combine(dir, "devices.json"),
+                "[{\"deviceKey\":\"vid_046d&pid_c534\",\"layout\":\"jis\"}]");
+            var legacy = store.Load();
+            Program.CheckEqual(1, legacy.Count, "legacy json without alias loads");
+            Program.Check(legacy[0].Alias is null, "legacy json has null alias");
         }
         finally
         {
             Directory.Delete(dir, recursive: true);
+        }
+    }
+}
+
+static class KeyboardDiagramTests
+{
+    public static void Run()
+    {
+        Console.WriteLine("KeyboardDiagram");
+
+        var at = KeyboardDiagram.Find(0x03, false);
+        Program.Check(at is not null, "digit 2 is on the diagram");
+        Program.CheckEqual("@\n2", at!.LabelFor(false), "US label for digit 2");
+        Program.CheckEqual("\"\n2", at.LabelFor(true), "JIS label for digit 2");
+
+        var bracket = KeyboardDiagram.Find(0x1A, false);
+        Program.Check(bracket is not null, "0x1A is on the diagram");
+        Program.CheckEqual("{\n[", bracket!.LabelFor(false), "US label for 0x1A");
+        Program.CheckEqual("`\n@", bracket.LabelFor(true), "JIS label for 0x1A");
+
+        // 拡張キーは別のキーとして引ける
+        var up = KeyboardDiagram.Find(0x48, true);
+        Program.Check(up is not null, "extended up arrow is on the diagram");
+        Program.Check(KeyboardDiagram.Find(0x48, false) is null, "non-extended 0x48 is not the up arrow");
+
+        // JIS だけのキー
+        var ro = KeyboardDiagram.Find(0x73, false);
+        Program.Check(ro is not null && ro.JisOnly, "0x73 is a JIS-only key");
+
+        // 各行の幅は 15
+        foreach (var row in KeyboardDiagram.Rows)
+        {
+            double us = row.Where(k => !k.JisOnly).Sum(k => k.WidthFor(false));
+            double jis = row.Sum(k => k.WidthFor(true));
+            Program.Check(Math.Abs(us - 15.0) < 0.01, $"row width is 15 (US: {us})");
+            Program.Check(Math.Abs(jis - 15.0) < 0.01, $"row width is 15 (JIS: {jis})");
         }
     }
 }

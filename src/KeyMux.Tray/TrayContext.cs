@@ -63,6 +63,9 @@ public sealed class TrayContext : ApplicationContext
         var settings = new ToolStripMenuItem("キーボードの割り当て...");
         settings.Click += (_, _) => OpenSettings();
 
+        var identify = new ToolStripMenuItem("キーボードの識別...");
+        identify.Click += (_, _) => OpenIdentifier();
+
         var exit = new ToolStripMenuItem("終了");
         exit.Click += (_, _) => ExitThread();
 
@@ -71,6 +74,7 @@ public sealed class TrayContext : ApplicationContext
         _menu.Items.Add(_altModifierToggle);
         _menu.Items.Add(_startupToggle);
         _menu.Items.Add(settings);
+        _menu.Items.Add(identify);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(exit);
         _menu.Opening += (_, _) =>
@@ -87,10 +91,50 @@ public sealed class TrayContext : ApplicationContext
             Text = "KeyMux",
             ContextMenuStrip = _menu,
         };
+        _icon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                ReinstallHook();
+        };
 
         // 保存済みのトグル状態を起動時に反映する。
         _switcher.ApplyMenuKeyToggle();
         _remap.AltAsModifier = _switcher.AltAsModifier;
+    }
+
+    /// <summary>外れていた回数。左クリックで張り直したときに「黙って外れていた」を数える。</summary>
+    private int _silentRemovals;
+
+    /// <summary>左クリックで張り直した回数。</summary>
+    private int _reinstalls;
+
+    /// <summary>最後に張り直したときの結果。</summary>
+    private ReinstallResult? _lastReinstall;
+
+    /// <summary>
+    /// トレイの左クリックでフックを張り直す。Windows は LL フックを黙って外すことがあるので、
+    /// 手動で戻せる入口を作っておく。張り直し回数と外れ回数をバルーンで知らせる。
+    /// </summary>
+    private void ReinstallHook()
+    {
+        try
+        {
+            var result = _hook.Reinstall();
+            _lastReinstall = result;
+            _reinstalls++;
+            if (result.SilentlyRemoved)
+                _silentRemovals++;
+
+            var text = result.Installed
+                ? $"張り直し {_reinstalls} 回 / 外れていた {_silentRemovals} 回"
+                : $"張り直せませんでした（張り直し {_reinstalls} 回 / 外れていた {_silentRemovals} 回）";
+
+            _icon.ShowBalloonTip(2000, "KeyMux", text, ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "KeyMux", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void ToggleMenuKey()
@@ -135,6 +179,13 @@ public sealed class TrayContext : ApplicationContext
     private void OpenSettings()
     {
         using var form = new SettingsForm(_deviceStore);
+        if (form.ShowDialog() == DialogResult.OK)
+            _remap.SetAssignments(_deviceStore.Load());
+    }
+
+    private void OpenIdentifier()
+    {
+        using var form = new KeyboardIdentifierForm(_deviceStore, _rawInput);
         if (form.ShowDialog() == DialogResult.OK)
             _remap.SetAssignments(_deviceStore.Load());
     }

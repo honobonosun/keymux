@@ -6,5 +6,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/KeyMux.Tests/KeyMux.Tests.csproj" />
+    <Project Path="tests/KeyMux.Windows.Tests/KeyMux.Windows.Tests.csproj" />
+    <Project Path="tests/KeyMux.Tray.Tests/KeyMux.Tray.Tests.csproj" />
   </Folder>
 </Solution>

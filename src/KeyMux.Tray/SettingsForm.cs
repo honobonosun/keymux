@@ -6,6 +6,7 @@ namespace KeyMux.Tray;
 /// <summary>
 /// 接続中のキーボードに配列を割り当てる設定画面。
 /// RawInput で見えているキーボードを機種キー（VID/PID）で並べ、JIS / US / 無視 を選ばせる。
+/// エイリアス名もここで編集できる。
 /// </summary>
 public sealed class SettingsForm : Form
 {
@@ -15,6 +16,7 @@ public sealed class SettingsForm : Form
     private sealed class Row
     {
         public required string DeviceKey;
+        public required TextBox Alias;
         public required ComboBox Combo;
     }
 
@@ -23,8 +25,8 @@ public sealed class SettingsForm : Form
         _store = store;
 
         Text = "KeyMux 設定";
-        Width = 520;
-        Height = 320;
+        Width = 640;
+        Height = 360;
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -36,31 +38,41 @@ public sealed class SettingsForm : Form
             AutoScroll = true,
         };
 
-        var existing = _store.Load().ToDictionary(a => a.DeviceKey, a => a.Layout, StringComparer.OrdinalIgnoreCase);
+        var existing = _store.Load().ToDictionary(a => a.DeviceKey, a => a, StringComparer.OrdinalIgnoreCase);
         var devices = RawInputSource.EnumerateKeyboards();
 
         int y = 8;
         foreach (var dev in devices)
         {
+            existing.TryGetValue(dev.DeviceKey, out var assignment);
+
+            var alias = new TextBox
+            {
+                Left = 12,
+                Top = y,
+                Width = 180,
+                Text = assignment?.Alias ?? "",
+            };
+
             var label = new Label
             {
                 Text = dev.DeviceKey,
-                Left = 12,
+                Left = 200,
                 Top = y + 4,
-                Width = 240,
+                Width = 200,
                 AutoEllipsis = true,
             };
 
             var combo = new ComboBox
             {
-                Left = 260,
+                Left = 410,
                 Top = y,
-                Width = 200,
+                Width = 190,
                 DropDownStyle = ComboBoxStyle.DropDownList,
             };
             combo.Items.AddRange(new object[] { "JIS (そのまま)", "US (記号を変換)", "無視" });
 
-            var current = existing.TryGetValue(dev.DeviceKey, out var layout) ? layout : DeviceLayout.Jis;
+            var current = assignment?.Layout ?? DeviceLayout.Jis;
             combo.SelectedIndex = current switch
             {
                 DeviceLayout.Us => 1,
@@ -68,9 +80,10 @@ public sealed class SettingsForm : Form
                 _ => 0,
             };
 
+            list.Controls.Add(alias);
             list.Controls.Add(label);
             list.Controls.Add(combo);
-            _rows.Add(new Row { DeviceKey = dev.DeviceKey, Combo = combo });
+            _rows.Add(new Row { DeviceKey = dev.DeviceKey, Alias = alias, Combo = combo });
             y += 34;
         }
 
@@ -108,7 +121,7 @@ public sealed class SettingsForm : Form
                 2 => DeviceLayout.Ignore,
                 _ => DeviceLayout.Jis,
             };
-            assignments.Add(new DeviceAssignment(row.DeviceKey, layout));
+            assignments.Add(new DeviceAssignment(row.DeviceKey, layout, row.Alias.Text));
         }
 
         _store.Save(assignments);

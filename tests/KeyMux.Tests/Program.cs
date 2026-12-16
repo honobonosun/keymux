@@ -20,6 +20,7 @@ static class Program
         UsJisMapTests.Run();
         DeviceKeyTests.Run();
         DeviceAssignmentStoreTests.Run();
+        KeyboardDiagramTests.Run();
         MenuChordMapTests.Run();
 
         Console.WriteLine();

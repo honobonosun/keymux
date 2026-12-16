@@ -220,6 +220,17 @@ static class Program
 
             Console.WriteLine($"remapped={engine.Remapped} last={engine.LastDeviceKey}");
 
+            // フックの張り直し。外れていなければ Unhook は成功する（SilentlyRemoved=false）。
+            using var reinstallHook = new MenuKeyHook { Enabled = true };
+            var first = reinstallHook.Reinstall();
+            Check(first.HadHook, true, "reinstall sees the installed hook");
+            Check(first.SilentlyRemoved, false, "healthy hook is not reported as silently removed");
+            Check(first.Installed, true, "reinstall installs the hook again");
+            Check(reinstallHook.IsInstalled, true, "hook is installed after reinstall");
+            reinstallHook.Enabled = false;
+            var off = reinstallHook.Reinstall();
+            Check(off.Installed, false, "reinstall does nothing when disabled");
+
             // メニューキーのコード割り当て。menu+q で音量が下がる。
             // メニューキーは修飾キーではないので、押している間をフックが覚えている。
             using var menuHook = new MenuKeyHook { Enabled = true };

@@ -170,6 +170,36 @@ public sealed class MenuKeyHook : IDisposable
         _proc = null;
     }
 
+    /// <summary>フックが今設置されているか（ハンドルが生きているか）。</summary>
+    public bool IsInstalled => _hook != IntPtr.Zero;
+
+    /// <summary>
+    /// フックを張り直す。Windows は LL フックを黙って外すことがあるので、
+    /// 手動で外してから付け直す。有効でなければ何もしない。
+    ///
+    /// 外れていたかどうかは <c>UnhookWindowsHookEx</c> の戻り値で分かる。
+    /// Windows が既に外したフックをもう一度外そうとすると FALSE が返るため、
+    /// そのときは「黙って外れていた」と数える。
+    /// </summary>
+    public ReinstallResult Reinstall()
+    {
+        if (!_enabled)
+            return new ReinstallResult(false, false, false);
+
+        var hadHook = _hook != IntPtr.Zero;
+        var silentlyRemoved = false;
+
+        if (hadHook)
+        {
+            silentlyRemoved = !UnhookWindowsHookEx(_hook);
+            _hook = IntPtr.Zero;
+            _proc = null;
+        }
+
+        Install();
+        return new ReinstallResult(hadHook, silentlyRemoved, _hook != IntPtr.Zero);
+    }
+
     private IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode >= 0)
@@ -306,3 +336,9 @@ public sealed class MenuKeyHook : IDisposable
         Uninstall();
     }
 }
+
+/// <summary>フックの張り直し結果。</summary>
+/// <param name="HadHook">張り直す前にハンドルを持っていたか。</param>
+/// <param name="SilentlyRemoved">Windows が既に外していたか（Unhook が FALSE を返した）。</param>
+/// <param name="Installed">張り直した後に設置できているか。</param>
+public sealed record ReinstallResult(bool HadHook, bool SilentlyRemoved, bool Installed);
