@@ -1,8 +1,8 @@
-﻿---
+---
 title: "KeyMux A案とメニューキー変換の実装計画の経緯"
 summary: "2台同時接続の実測からA案(トレイ切り替え)とメニューキー→半角/全角を採用し実装したが、IMEの入力言語一覧に項目が増えるUX問題でA案を撤回。B案(デバイス別リマップ)を実装し、自己テスト4件パス。"
 created_at: "2026-12-15T08:21:45Z"
-updated_at: "2026-12-15T14:10:00Z"
+updated_at: "2026-12-15T14:45:00Z"
 plan:
   - "../plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md"
 ---
@@ -109,3 +109,36 @@ plan:
 - 復元専用だった `BackupStore.Load(string)` と `BackupStore.LatestPath()` も削除（`Save` は A案の `SwitchTo` が使うので残す）。
 - ビルド 0 警告 0 エラー、`tests/KeyMux.Tests` 64 件パス、publish 成功、トレイ起動確認（pid 40488）。
 - README の「安全側の設計」を B案の現状に合わせて更新（keydown 飲み込み + keyup の WM_INPUT で確定、Ctrl/Alt/Win は触らない）。
+
+### E011 メニューキーを修飾キーにしたコード割り当て（2026-12-15）
+
+- ユーザー要望: e 元素のキーボードに無い 音量 / 再生 / 矢印 をメニューキー + 文字キーで出す。
+  - menu+Tab ミュート / menu+Q ダウン / menu+W アップ
+  - menu+E 戻る / menu+R 再生・一時停止 / menu+T 次
+  - menu+J 左 / menu+K 下 / menu+L 右 / menu+I 上
+- プローブ `scripts/probes/probe-menu-modifier.ps1` で確認。物理キーを4回待ったが `0x5D` が一度も来ず、
+  自己テスト（`VK_APPS` と `Q` を注入）で `menu+q` → `VK_VOLUME_DOWN`、音量 0.126 → 0.100 を確認。
+  LL フックで `VK_APPS` を飲み込んで押している間を覚えておけば、コードを判定して注入できる。
+- `KeyMux.Core.MenuChordMap` を追加（VK → 出力 VK / スキャン / 拡張キー）。
+- `MenuKeyHook` を拡張:
+  - メニューキーは down を飲み込み、`_menuDown` を立てる。
+  - メニューを押している間に対応キーが down したらコードを注入（`_chordFired` を立てる）。
+  - メニューを離したとき、コードを出していなければ半角/全角（`VK_KANJI`）を注入。
+  - メディア / 矢印は拡張キー（`KEYEVENTF_EXTENDEDKEY`）で送る。
+  - 半角/全角の注入が「離したとき」になったので、押した瞬間には出ない。
+- テスト: `MenuChordMapTests` を追加（86 件パス）。`tests/KeyMux.Windows.Tests` に
+  `menu+q lowers the volume` と `menu alone inserts no text` を追加（8 件パス）。
+- ビルド 0 警告 0 エラー、publish 成功、トレイ起動確認（pid 3088）。
+
+### E012 実機確認: メニューキーのコード割り当てが反応しない（2026-12-15）
+
+- ユーザーが実機（e 元素のキーボード）で試した結果: **コード割り当ては反応なし**。menu+Q などが効かない。
+- ただし **メニューキー単独の半角/全角は動いている**（ユーザー確認）。フックは生きていて、
+  メニューキーの down/up は届いている。コード側の判定だけが成立していない。
+- 自己テスト（注入）では `menu+q` → 音量 0.100 → 0.080 が通っている。実機の打鍵でだけ外れる。
+- 明日の調査候補:
+  - 実機の打鍵で `_menuDown` と Q の keydown がどの順で来ているか（フックのログを取る）。
+  - メニューキーが副コレクション（`MI_01&Col01`）から来る場合の挙動（実測では `vk=0x5D scan=0x5D flags=0x1`）。
+  - メニューキー押しっぱなしのリピートで `_chordFired` が戻っていないか。
+  - `MenuKeyHook` と `RemapEngine` のフック順序（後から入れた方が先に呼ばれる）。
+- トレイは pid 52112 で起動したまま。今日の作業はここまで。
