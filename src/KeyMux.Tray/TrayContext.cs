@@ -86,7 +86,7 @@ public sealed class TrayContext : ApplicationContext
 
         _icon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
             Visible = true,
             Text = "KeyMux",
             ContextMenuStrip = _menu,
