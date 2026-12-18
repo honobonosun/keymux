@@ -1,9 +1,11 @@
 ---
 title: "キーボード識別ユーティリティとエイリアス名の経緯"
-summary: "識別子が人間に読めないため、最後に打鍵したキーボードを GUI で確認するユーティリティと、識別子へのエイリアス名登録を計画・実装した。あわせて Alt を飲み込む方式へ変更し、トレイ/exe アイコンを追加した。"
+summary: "識別子が人間に読めないため、最後に打鍵したキーボードを GUI で確認するユーティリティと、識別子へのエイリアス名登録を計画・実装し、実機確認まで完了。あわせて Alt を飲み込む方式へ変更し、トレイ/exe アイコンを追加した。"
 created_at: "2026-12-16T03:05:37Z"
 plan:
   - "../plan/20261216-0305-keyboard-identifier-and-alias.md"
+walkthrough:
+  - "../walkthrough/20261218-0900-keyboard-identifier-alias-and-alt-fix.md"
 ---
 
 # キーボード識別ユーティリティとエイリアス名の経緯
@@ -42,3 +44,9 @@ plan:
 - トレイと exe のアイコンが既定のままだったため、`assets/tray-icons/` の SVG 候補から `src/KeyMux.Tray/KeyMux.ico` を作成し、`ApplicationIcon` と `NotifyIcon`（`ExtractAssociatedIcon`）に設定。
 - 確認用のプロブ `scripts/probes/probe-modal-hook.ps1`（モーダルダイアログ中も LL フックが飛ぶかの確認）をリポジトリに残す。
 - `.gitignore` に `.perch/` を追加。ビルド途中の `artifacts/` は削除済み（実行中の publish 版を止めてから）。
+
+### E005 実機確認の完了（2026-12-18）
+
+- publish した新ビルド（Alt 飲み込み方式・新アイコン inclusion）で Test Plan の 7 ステップを実機確認。識別・エイリアス・図面・US/JIS 切り替えはすべて Pass。
+- 再起動確認: `devices.json` に 3 台のエイリアス（E-YOOSO CK611 / Logitech K295 / Hantman Mini）と割り当てがある状態でトレイを再起動し、3 台とも残存、割り当て（us / ignore / us）も不変。
+- TODO 11/11 完了。詳細は `../walkthrough/20261218-0900-keyboard-identifier-alias-and-alt-fix.md`。

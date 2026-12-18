@@ -3,9 +3,12 @@ title: "KeyMux: キーボード識別ユーティリティとエイリアス名"
 summary: "RawInput で最後に打鍵したキーボードの識別子を GUI で確認できるようにし、キーボード図面で押したキーを光らせる。識別子に人間が読めるエイリアス名を登録でき、図面の US/JIS 表示も切り替えられる。"
 created_at: "2026-12-16T03:05:37Z"
 updated_at: "2026-12-16T03:20:00Z"
-progress: "10/11"
+progress: "11/11"
 history:
   - "../history/20261216-0305-keyboard-identifier-and-alias.md"
+walkthrough:
+  - "../walkthrough/20261218-0900-keyboard-identifier-alias-and-alt-fix.md"
+updated_at: "2026-12-18T09:00:53Z"
 ---
 
 # KeyMux: キーボード識別ユーティリティとエイリアス名
@@ -128,5 +131,5 @@ history:
 - [x] `SettingsForm` にエイリアス表示と編集を入れる
 - [x] `TrayContext` にメニュー項目とフォーム配線を追加する
 - [x] テストを追加してビルド・テストを通す
-- [ ] 実機で識別・エイリアス・図面・再起動後の保持を確認する
+- [x] 実機で識別・エイリアス・図面・再起動後の保持を確認する
 - [x] README を更新する

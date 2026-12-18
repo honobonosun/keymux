@@ -153,3 +153,4 @@ Windows の配列はユーザー単位（`HKCU`）でフォアグラウンドの
 - `docs/verification-2026-12-15.md`: 2 台同時接続の実測。RawInput でのデバイス判別、メニューキー変換の経路確認。
 - 計画: `../archive/plan/20261215-0821-keymux-a-tray-switch-and-menu-key.md`
 - 経緯: `../archive/history/20261215-0821-keymux-a-tray-switch-and-menu-key.md`
+- 識別・エイリアスの計画/経緯/完了記録: `../archive/plan/20261216-0305-keyboard-identifier-and-alias.md`、`../archive/walkthrough/20261218-0900-keyboard-identifier-alias-and-alt-fix.md`
