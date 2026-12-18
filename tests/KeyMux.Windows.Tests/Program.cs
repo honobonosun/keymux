@@ -221,6 +221,27 @@ static class Program
             Pump(300);
             Check(box.Text, "", "menu-key injection is not remapped to '`'");
 
+            // US キーボードの Fn+Esc（scan 0x29、VK_OEM_3）は ` になるはず。
+            box.Text = "";
+            InjectVk(0xC0, 0x29);
+            engine.Observe(KeyUp(UsDevice, 0x29, 0xC0));
+            Pump(300);
+            Check(box.Text, "`", "US scan 0x29 becomes '`'");
+
+            // 半角/全角（JIS、scan 0x29）を打った直後の US 側の `。
+            // 実機（e元素 Fn+Esc）で ` が出ない報告の再現。半角/全角の keyup の
+            // WM_INPUT が ` の判定より後に来ると、` が JIS 扱いで素通しになり、
+            // 素の ` は JIS 配列で半角/全角に化けて何も出ない。
+            box.Text = "";
+            InjectVk(0x19, 0x29);                    // 半角/全角 down（JIS）
+            engine.Observe(new RawKeyboardEvent(JisDevice, 0x29, 0x19, IsKeyDown: true, IsExtended: false));
+            InjectVk(0xC0, 0x29);                    // ` down（US）
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x29, 0xC0, IsKeyDown: true, IsExtended: false));
+            engine.Observe(KeyUp(UsDevice, 0x29, 0xC0)); // ` up（WM_INPUT 先到り）
+            engine.Observe(KeyUp(JisDevice, 0x29, 0x19)); // 半角/全角 up（WM_INPUT 後 arrival）
+            Pump(300);
+            Check(box.Text, "`", "US '`' after JIS kanji key stays '`' (no cross-device mix-up)");
+
             Console.WriteLine($"remapped={engine.Remapped} last={engine.LastDeviceKey}");
 
             // フックの張り直し。外れていなければ Unhook は成功する（SilentlyRemoved=false）。

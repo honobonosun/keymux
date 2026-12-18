@@ -381,6 +381,18 @@ public sealed class RemapEngine : IDisposable
                 return CallNextHookEx(_hook, nCode, wParam, lParam);
             }
 
+            // 物理 Alt を離したら、押鍵で閉じそこねた注入 Alt（_altLiveKey）も離す。
+            // 物理 Alt の up は飲み込むので、RawInput では見えない。ここで離さないと
+            // 別のキーの Alt 注入として残って、次の打鍵が Alt 付きになる。
+            if (!isDown && IsAltVk((ushort)k.vkCode) && _altLiveKey != 0)
+            {
+                InjectKey(VK_LMENU, SCAN_LMENU, down: false);
+                _altLive = false;
+                _altLiveKey = 0;
+                _altDown = false;
+                return CallNextHookEx(_hook, nCode, wParam, lParam);
+            }
+
             // 飲み込んだコードのキーの up も飲み込む。
             // アプリに keydown なしの keyup だけを渡さない。
             if (!isDown && _altSwallowed.Remove((ushort)k.vkCode))
