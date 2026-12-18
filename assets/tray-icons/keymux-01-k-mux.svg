@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">KeyMux icon candidate 01: K Mux</title>
+  <desc id="desc">A geometric K with two input paths merging into one output.</desc>
+  <rect width="64" height="64" rx="14" fill="#172033"/>
+  <path d="M16 14v36M17 33l20-19M17 32l21 18" fill="none" stroke="#f7f9fc" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M39 14h9M39 50h9" fill="none" stroke="#5eead4" stroke-width="8" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">KeyMux icon candidate 05: KM Monogram</title>
+  <desc id="desc">A single continuous geometric monogram combining K and M.</desc>
+  <rect width="64" height="64" rx="14" fill="#172033"/>
+  <path d="M13 14v36M14 34l18-20M14 33l18 17M32 50V14l10 17 10-17v36" fill="none" stroke="#f7f9fc" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="33" r="5" fill="#5eead4"/>
+</svg>

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KeyMux トレイアイコン比較</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #0d111a;
+      --panel: #151c29;
+      --panel-2: #1b2433;
+      --text: #f3f6fb;
+      --muted: #a9b4c5;
+      --line: #2c3749;
+      --accent: #5eead4;
+      --tray: #202020;
+      --tray-text: #f5f5f5;
+    }
+    [data-theme="light"] {
+      color-scheme: light;
+      --page: #eef1f5;
+      --panel: #ffffff;
+      --panel-2: #f5f7fa;
+      --text: #172033;
+      --muted: #5b6677;
+      --line: #d7dde6;
+      --tray: #f3f3f3;
+      --tray-text: #1b1b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
+      line-height: 1.6;
+    }
+    header, main { width: min(1180px, calc(100% - 40px)); margin-inline: auto; }
+    header { padding: 42px 0 24px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 4px 0 8px; font-size: clamp(26px, 4vw, 38px); line-height: 1.25; }
+    h2 { font-size: 19px; margin: 0 0 12px; }
+    p { margin: 0; }
+    .lead { color: var(--muted); max-width: 760px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
+    button {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px 13px;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover, button:focus-visible { border-color: var(--accent); outline: none; }
+    .dpi-note { color: var(--muted); font-size: 13px; }
+    .recommend {
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      background: var(--panel);
+      padding: 16px 18px;
+      margin-bottom: 24px;
+    }
+    .recommend strong { color: var(--accent); }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .card {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+    }
+    .card-head { display: flex; justify-content: space-between; gap: 16px; padding: 20px 20px 14px; }
+    .number { color: var(--accent); font: 700 12px/1.2 Consolas, monospace; letter-spacing: .08em; }
+    .card h2 { margin-top: 4px; margin-bottom: 4px; }
+    .description { color: var(--muted); font-size: 14px; }
+    .download { flex: none; align-self: flex-start; color: var(--text); font-size: 13px; text-decoration: none; border-bottom: 1px solid var(--line); }
+    .download:hover { color: var(--accent); border-color: var(--accent); }
+    .hero { display: flex; align-items: center; justify-content: center; gap: 34px; min-height: 148px; background: var(--panel-2); border-block: 1px solid var(--line); }
+    .hero img { display: block; }
+    .hero .large { width: 96px; height: 96px; }
+    .hero .medium { width: 32px; height: 32px; }
+    .dpi-row { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .dpi-cell { padding: 16px 10px 14px; text-align: center; }
+    .dpi-cell + .dpi-cell { border-left: 1px solid var(--line); }
+    .dpi-label { display: block; margin-bottom: 10px; color: var(--muted); font-size: 12px; }
+    .tray {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border-radius: 6px;
+      background: var(--tray);
+      color: var(--tray-text);
+    }
+    .tray img { display: block; flex: none; }
+    .tray .chevron { width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: rotate(45deg); opacity: .8; }
+    .tray .clock { font-size: 10px; white-space: nowrap; }
+    .size16 { width: 16px; height: 16px; }
+    .size20 { width: 20px; height: 20px; }
+    .size24 { width: 24px; height: 24px; }
+    .evaluation { padding: 12px 20px 16px; color: var(--muted); font-size: 13px; }
+    .notes { margin-top: 28px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .notes ul { margin: 8px 0 0; padding-left: 22px; color: var(--muted); }
+    .notes li + li { margin-top: 5px; }
+    code { font-family: Consolas, monospace; font-size: .92em; }
+    footer { color: var(--muted); font-size: 12px; padding: 22px 0 40px; }
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+      header, main { width: min(100% - 24px, 1180px); }
+      header { padding-top: 26px; }
+      .card-head { padding-inline: 16px; }
+      .hero { min-height: 128px; }
+      .hero .large { width: 80px; height: 80px; }
+      .dpi-cell { padding-inline: 6px; }
+      .tray { gap: 6px; }
+      .tray .clock { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">KeyMux / Tray icon study</div>
+    <h1>トレイアイコン候補</h1>
+    <p class="lead">US / JIS キーボードの共存と入力の振り分けを表す6案。すべて編集可能なSVGで、フォント・外部画像・グラデーションは使っていません。</p>
+    <div class="toolbar">
+      <button id="theme" type="button">ページをライト表示に切替</button>
+      <span class="dpi-note">物理16 / 20 / 24px相当（devicePixelRatio: <code id="dpr"></code> で自動補正）</span>
+    </div>
+  </header>
+  <main>
+    <section class="recommend" aria-label="推奨案">
+      <strong>第一候補は 01 K Mux。</strong>
+      Kがアプリ名を担い、右側の2つの端点が2台のキーボードを示します。16pxでは「キーボード」そのものよりKの輪郭を残す方が識別しやすい構成です。機能を直接読み取れる03も次点です。
+    </section>
+
+    <div class="grid">
+      <article class="card">
+        <div class="card-head"><div><span class="number">CANDIDATE 01</span><h2>K Mux</h2><p class="description">Kの2本の腕を、2台の入力経路に見立てた案。</p></div><a class="download" href="keymux-01-k-mux.svg" download>SVG</a></div>
+        <div class="hero"><img class="large" src="keymux-01-k-mux.svg" alt="K Mux 96px"><img class="medium" src="keymux-01-k-mux.svg" alt="K Mux 32px"></div>
+        <div class="dpi-row">
+          <div class="dpi-cell"><span class="dpi-label">100% / 物理16px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size16" data-pixels="16" src="keymux-01-k-mux.svg" alt="16pxのK Mux"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">125% / 物理20px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size20" data-pixels="20" src="keymux-01-k-mux.svg" alt="20pxのK Mux"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">150% / 物理24px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size24" data-pixels="24" src="keymux-01-k-mux.svg" alt="24pxのK Mux"><span class="clock">13:02</span></div></div>
+        </div>
+        <p class="evaluation">強み: 小サイズでの輪郭とアプリ名の一致。注意点: 機能説明は抽象的。</p>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><span class="number">CANDIDATE 02</span><h2>Twin Keys</h2><p class="description">USとJIS、2つのキートップを重ねた案。</p></div><a class="download" href="keymux-02-twin-keys.svg" download>SVG</a></div>
+        <div class="hero"><img class="large" src="keymux-02-twin-keys.svg" alt="Twin Keys 96px"><img class="medium" src="keymux-02-twin-keys.svg" alt="Twin Keys 32px"></div>
+        <div class="dpi-row">
+          <div class="dpi-cell"><span class="dpi-label">100% / 物理16px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size16" data-pixels="16" src="keymux-02-twin-keys.svg" alt="16pxのTwin Keys"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">125% / 物理20px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size20" data-pixels="20" src="keymux-02-twin-keys.svg" alt="20pxのTwin Keys"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">150% / 物理24px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size24" data-pixels="24" src="keymux-02-twin-keys.svg" alt="24pxのTwin Keys"><span class="clock">13:02</span></div></div>
+        </div>
+        <p class="evaluation">強み: 2配列を最も直接的に表現。注意点: 16pxでは刻印が記号化する。</p>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><span class="number">CANDIDATE 03</span><h2>Layout Switch</h2><p class="description">2つの入力を交差させ、正しい出力へ振り分ける案。</p></div><a class="download" href="keymux-03-switch.svg" download>SVG</a></div>
+        <div class="hero"><img class="large" src="keymux-03-switch.svg" alt="Layout Switch 96px"><img class="medium" src="keymux-03-switch.svg" alt="Layout Switch 32px"></div>
+        <div class="dpi-row">
+          <div class="dpi-cell"><span class="dpi-label">100% / 物理16px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size16" data-pixels="16" src="keymux-03-switch.svg" alt="16pxのLayout Switch"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">125% / 物理20px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size20" data-pixels="20" src="keymux-03-switch.svg" alt="20pxのLayout Switch"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">150% / 物理24px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size24" data-pixels="24" src="keymux-03-switch.svg" alt="24pxのLayout Switch"><span class="clock">13:02</span></div></div>
+        </div>
+        <p class="evaluation">強み: リマップ機能が伝わる。注意点: 交差部がやや賑やか。</p>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><span class="number">CANDIDATE 04</span><h2>Keyboard K</h2><p class="description">キーボード全体と中央のKキーを組み合わせた案。</p></div><a class="download" href="keymux-04-keyboard-k.svg" download>SVG</a></div>
+        <div class="hero"><img class="large" src="keymux-04-keyboard-k.svg" alt="Keyboard K 96px"><img class="medium" src="keymux-04-keyboard-k.svg" alt="Keyboard K 32px"></div>
+        <div class="dpi-row">
+          <div class="dpi-cell"><span class="dpi-label">100% / 物理16px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size16" data-pixels="16" src="keymux-04-keyboard-k.svg" alt="16pxのKeyboard K"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">125% / 物理20px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size20" data-pixels="20" src="keymux-04-keyboard-k.svg" alt="20pxのKeyboard K"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">150% / 物理24px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size24" data-pixels="24" src="keymux-04-keyboard-k.svg" alt="24pxのKeyboard K"><span class="clock">13:02</span></div></div>
+        </div>
+        <p class="evaluation">強み: 用途が一目で分かる。注意点: 情報量が多く、16pxでは細部が潰れる。</p>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><span class="number">CANDIDATE 05</span><h2>KM Monogram</h2><p class="description">KとMを1つの連続したモノグラムにした案。</p></div><a class="download" href="keymux-05-km-monogram.svg" download>SVG</a></div>
+        <div class="hero"><img class="large" src="keymux-05-km-monogram.svg" alt="KM Monogram 96px"><img class="medium" src="keymux-05-km-monogram.svg" alt="KM Monogram 32px"></div>
+        <div class="dpi-row">
+          <div class="dpi-cell"><span class="dpi-label">100% / 物理16px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size16" data-pixels="16" src="keymux-05-km-monogram.svg" alt="16pxのKM Monogram"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">125% / 物理20px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size20" data-pixels="20" src="keymux-05-km-monogram.svg" alt="20pxのKM Monogram"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">150% / 物理24px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size24" data-pixels="24" src="keymux-05-km-monogram.svg" alt="24pxのKM Monogram"><span class="clock">13:02</span></div></div>
+        </div>
+        <p class="evaluation">強み: ブランド性と独自性。注意点: 中央の接点が小サイズで詰まる。</p>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><span class="number">CANDIDATE 06</span><h2>Layout Bridge</h2><p class="description">上下のキー配列を中央のブリッジでつなぐ案。</p></div><a class="download" href="keymux-06-bridge.svg" download>SVG</a></div>
+        <div class="hero"><img class="large" src="keymux-06-bridge.svg" alt="Layout Bridge 96px"><img class="medium" src="keymux-06-bridge.svg" alt="Layout Bridge 32px"></div>
+        <div class="dpi-row">
+          <div class="dpi-cell"><span class="dpi-label">100% / 物理16px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size16" data-pixels="16" src="keymux-06-bridge.svg" alt="16pxのLayout Bridge"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">125% / 物理20px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size20" data-pixels="20" src="keymux-06-bridge.svg" alt="20pxのLayout Bridge"><span class="clock">13:02</span></div></div>
+          <div class="dpi-cell"><span class="dpi-label">150% / 物理24px</span><div class="tray"><i class="chevron"></i><img class="dpi-icon size24" data-pixels="24" src="keymux-06-bridge.svg" alt="24pxのLayout Bridge"><span class="clock">13:02</span></div></div>
+        </div>
+        <p class="evaluation">強み: 2台の共存と変換を表現。注意点: 中央の矢印は20px以上で有効。</p>
+      </article>
+    </div>
+
+    <section class="notes">
+      <h2>DPI比較の見方</h2>
+      <ul>
+        <li>Windowsの表示スケール100% / 125% / 150%に対応する標準的なトレイアイコン寸法として、物理16 / 20 / 24px相当で表示しています。</li>
+        <li>現在の devicePixelRatio に合わせてCSS表示寸法を自動補正します。ブラウザー倍率は100%で比較してください。OSの表示スケールを変えた場合は、再読み込みして補正値を更新します。</li>
+        <li>SVGは64×64の共通グリッド。16 / 20 / 24pxへ縮小したときのアンチエイリアスを考慮し、太い線と単純な塊を使っています。</li>
+        <li>実装時はSVGの縮小結果をそのまま使わず、16 / 20 / 24 / 32 / 48 / 256pxを含むマルチサイズICOへ変換する想定です。必要なら16 / 20 / 24pxだけ個別調整します。</li>
+      </ul>
+    </section>
+    <footer>6 SVG assets + offline comparison page / KeyMux</footer>
+  </main>
+  <script>
+    const root = document.documentElement;
+    const button = document.getElementById('theme');
+    const dpr = document.getElementById('dpr');
+    const updateDpr = () => {
+      const ratio = window.devicePixelRatio;
+      dpr.textContent = ratio.toFixed(2);
+      document.querySelectorAll('.dpi-icon').forEach(icon => {
+        const cssPixels = Number(icon.dataset.pixels) / ratio;
+        icon.style.width = `${cssPixels}px`;
+        icon.style.height = `${cssPixels}px`;
+      });
+    };
+    updateDpr();
+    window.addEventListener('resize', updateDpr);
+    button.addEventListener('click', () => {
+      const light = root.dataset.theme !== 'light';
+      root.dataset.theme = light ? 'light' : 'dark';
+      button.textContent = light ? 'ページをダーク表示に切替' : 'ページをライト表示に切替';
+    });
+  </script>
+</body>
+</html>
