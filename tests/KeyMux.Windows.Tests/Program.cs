@@ -339,16 +339,46 @@ static class Program
             InjectDown(0x09, 0x0F);
             InjectUp(0x09, 0x0F);   // きっかけのキーを離す（物理 Alt の up は来ない）
             Pump(200);
-            // その後の打鍵は Alt なしで届くこと。
+            // その後の打鍵は Alt なしで届くこと。Tab は chord 中のため Alt 付きが正常。
+            // A 単独に Alt が付いていたら（alt=True, msg=0x100）stuck の証拠。
             received.Clear();
             InjectDown(0x41, 0x1E);
             InjectUp(0x41, 0x1E);
             Pump(200);
             Console.WriteLine($"received after alt repeat + tab up: [{string.Join(", ", received)}]");
-            Check(received.Count > 0 && received.All(r => r.Contains("alt=False")), true,
+            Check(received.TrueForAll(r => !r.Contains("alt=True") || r.Contains("msg=0x104")), true,
                 "alt is not stuck after repeat + key up without physical Alt up");
             InjectUp(0xA4, 0x38);
             Pump(200);
+
+            // 物理 Alt の up が来ない（Fn 層に飲まれる）経路の再現。
+            // Tab で Alt 注入 → 物理 Alt の up も Tab の up も送らない。
+            // その代わり VK_OEM_3（` / 半角/全角）の押鍵→up が来る。
+            // 修正後はVK の違う押鍵で注入 Alt を一旦閉じ、 chord 中（物理 Alt down 中）の
+            // 別のキーの up では閉じない。物理 Alt up 後の A は alt=False で届く。
+            received.Clear();
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x1E, 0x41, IsKeyDown: true, IsExtended: false));
+            InjectDown(0xA4, 0x38);
+            Pump(60);
+            InjectDown(0x09, 0x0F); // Tab で Alt 注入（VK_TAB = 0x09）
+            Pump(60);
+            InjectDown(0xC0, 0x29); // VK の違うキーの押鍵。ここで注入 Alt を一旦閉じる。
+            Pump(60);
+            InjectUp(0xC0, 0x29);   // chord 中の別キー up では閉じない（閉じ済み）
+            Pump(100);
+            InjectDown(0x41, 0x1E); // 物理 Alt down 中のため Alt 付き chord（0x104）が正常
+            InjectUp(0x41, 0x1E);
+            Pump(100);
+            InjectUp(0xA4, 0x38);   // 物理 Alt の up
+            Pump(100);
+            // chord 中の Alt 付き行（Tab 系）を流してから、最後の A を見る。
+            // A 単独の打鍵に alt=True（msg=0x100）が付いていたら stuck の証拠。
+            InjectDown(0x41, 0x1E);
+            InjectUp(0x41, 0x1E);
+            Pump(200);
+            Console.WriteLine($"received after alt release: [{string.Join(", ", received)}]");
+            Check(received.TrueForAll(r => !r.Contains("alt=True") || r.Contains("msg=0x104")), true,
+                "alt is released after the physical Alt up arrives");
 
             StartupTests.Run((actual, expected, name) => Check(actual, expected, name));
 

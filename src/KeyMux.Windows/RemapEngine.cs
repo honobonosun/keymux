@@ -335,8 +335,18 @@ public sealed class RemapEngine : IDisposable
                     return (IntPtr)1;
                 }
 
-                if (isDown && !_altLive)
+                if (isDown)
                 {
+                    // 別のキーが押されたら、前のキーの Alt 注入は終わり。
+                    // 押鍵で閉じないと同じスキャンコードで VK だけが違うキーの
+                    // 打ち間違い（半角/全角など）で解放漏れになる。
+                    if (_altLive)
+                    {
+                        InjectKey(VK_LMENU, SCAN_LMENU, down: false);
+                        _altLive = false;
+                        _altLiveKey = 0;
+                    }
+
                     // コード表にないキー（Tab など）は Alt のショートカットとして通す。
                     // ここで初めて Alt を注入し、Alt+Tab や Alt+F4 を残す。
                     // このキーは記号変換にも掛けない（そのままアプリへ渡す）。
@@ -351,9 +361,19 @@ public sealed class RemapEngine : IDisposable
             // 注入した Alt は、きっかけのキーを離したら必ず離す。
             // 物理 Alt の up が来ない経路（Fn 層に飲まれるなど）では、注入した Alt が
             // 下がったまま残り、以後の入力が全部 Alt 付きになってしまう。
-            // きっかけのキーの up を Alt の終わりとみなし、状態も戻す。
-            if (!isDown && _altLive && (ushort)k.vkCode == _altLiveKey)
+            // up の VK がきっかけのキーと違うことがあります（同じスキャンコードで
+            // VK だけが違うキーの打ち間違い、押鍵と release の VK の食い違いなど）。
+            // 一致判定だとその up で閉じず、見張りの 2 秒間 Alt が stuck します。
+            // どちらの VK の up でも閉じる（別のキーの押鍵を挟んだ場合は
+            // 上の押鍵側の解除で閉じ済み）。
+            if (!isDown && _altLive)
             {
+                // 物理 Alt がまだ押されていて、この up が Alt 系でなければ
+                //「ショートカット中の別のキーの up」。注入 Alt は残す（Alt+Tab 等の chord 中）。
+                // 物理 Alt の up 自体は上の Alt 系枝で処理済みなので、ここには来ない。
+                if (IsDown(VK_MENU) && !IsAltVk((ushort)k.vkCode))
+                    return CallNextHookEx(_hook, nCode, wParam, lParam);
+
                 InjectKey(VK_LMENU, SCAN_LMENU, down: false);
                 _altLive = false;
                 _altLiveKey = 0;
