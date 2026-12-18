@@ -214,6 +214,21 @@ static class Program
             Pump(300);
             Check(box.Text, "", "JIS kanji key stays kanji (not '`')");
 
+            // 半角/全角の解放通知より先に K の押下・解放と A の押下が届く。
+            received.Clear();
+            InjectDown(0x19, 0x29);
+            InjectVk(0x4B, 0x25);
+            InjectDown(0x41, 0x1E);
+            Pump(20);
+            Check(received.Count == 0, true, "letters wait for kanji device resolution");
+            InjectUp(0x19, 0x29);
+            engine.Observe(KeyUp(JisDevice, 0x29, 0x19));
+            Pump(50);
+            InjectUp(0x41, 0x1E);
+            Pump(50);
+            Check(string.Join(",", received.Select(r => r.Split('|')[0])
+                .Where(v => v is "0x4B" or "0x41")), "0x4B,0x41", "deferred K and A arrive once in order");
+
             // メニューキーフックが注入する VK_KANJI（タグ 0x4B4D0001）は、
             // 最後のデバイスが US でも ` に化けない（再処理しない）。
             box.Text = "";
@@ -223,10 +238,13 @@ static class Program
 
             // US キーボードの Fn+Esc（scan 0x29、VK_OEM_3）は ` になるはず。
             box.Text = "";
+            received.Clear();
             InjectVk(0xC0, 0x29);
             engine.Observe(KeyUp(UsDevice, 0x29, 0xC0));
             Pump(300);
             Check(box.Text, "`", "US scan 0x29 becomes '`'");
+            Check(received.All(r => !r.Contains("alt=True")) && (Control.ModifierKeys & Keys.Alt) == 0,
+                true, "US grave has no Alt during or after remapping");
 
             // 半角/全角（JIS、scan 0x29）を打った直後の US 側の `。
             // 実機（e元素 Fn+Esc）で ` が出ない報告の再現。半角/全角の keyup の

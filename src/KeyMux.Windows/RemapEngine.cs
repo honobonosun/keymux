@@ -126,6 +126,8 @@ public sealed class RemapEngine : IDisposable
         public bool ShiftHeld;
         public long Tick;
         public string? DeviceKey;
+        // 半角/全角を追い越さないように待たせた通常キー。デバイス判定は不要。
+        public bool? DeferredDown;
     }
 
     private readonly Dictionary<string, DeviceLayout> _assignments = new(StringComparer.OrdinalIgnoreCase);
@@ -178,7 +180,7 @@ public sealed class RemapEngine : IDisposable
         // keyup の WM_INPUT。このスキャンのキーのデバイスが分かったので確定する。
         for (int i = 0; i < _pending.Count; i++)
         {
-            if (_pending[i].Scan != e.ScanCode || _pending[i].DeviceKey is not null)
+            if (_pending[i].DeferredDown.HasValue || _pending[i].Scan != e.ScanCode || _pending[i].DeviceKey is not null)
                 continue;
 
             _pending[i].DeviceKey = e.DeviceKey;
@@ -398,6 +400,15 @@ public sealed class RemapEngine : IDisposable
             if (!isDown && _altSwallowed.Remove((ushort)k.vkCode))
                 return (IntPtr)1;
 
+            // 押下をまだ送っていないキーは解放も同じ順に送る。
+            // 先に Flush された場合は通常の物理解放がそのまま届く。
+            if (!isDown && _pending.Count > 0 &&
+                _pending.Exists(p => p.DeferredDown == true && p.Scan == scan && p.Vk == k.vkCode))
+            {
+                _pending.Add(new PendingKey { Vk = (ushort)k.vkCode, Scan = scan, DeferredDown = false });
+                return (IntPtr)1;
+            }
+
             if (isDown)
             {
                 // Ctrl / Alt / Win と同時押しはショートカット。触らない。
@@ -406,12 +417,23 @@ public sealed class RemapEngine : IDisposable
 
                 var shiftHeld = IsDown(VK_SHIFT);
 
-                // US と JIS で結果が同じキーは、そもそも触らない。
+                // 通常キーも半角/全角の判定待ちの間だけ入力順を守る。
                 if (UsJisMap.Map(scan, shiftHeld) is null)
+                {
+                    if (_pending.Count > 0 && (k.flags & 1) == 0 &&
+                        k.vkCode is (>= 0x30 and <= 0x39) or (>= 0x41 and <= 0x5A)
+                            or (>= 0xBA and <= 0xC0) or (>= 0xDB and <= 0xDF) or 0xE2 or 0x20 or 0x08 or 0x0D &&
+                        _pending.Exists(p => p.Scan == 0x29 || p.DeferredDown.HasValue))
+                    {
+                        _pending.Add(new PendingKey { Vk = (ushort)k.vkCode, Scan = scan,
+                            ShiftHeld = shiftHeld, DeferredDown = true });
+                        return (IntPtr)1;
+                    }
                     return CallNextHookEx(_hook, nCode, wParam, lParam);
+                }
 
                 // 押しっぱなしのリピート。最初の 1 回だけ処理する。
-                if (_pending.Exists(p => p.Scan == scan))
+                if (_pending.Exists(p => !p.DeferredDown.HasValue && p.Scan == scan))
                     return (IntPtr)1;
 
                 // 飲み込んで保留する。keyup は素通しするので、その WM_INPUT でデバイスが分かる。
@@ -459,6 +481,16 @@ public sealed class RemapEngine : IDisposable
         while (_pending.Count > 0)
         {
             var p = _pending[0];
+
+            if (p.DeferredDown is bool down)
+            {
+                _pending.RemoveAt(0);
+                if (down)
+                    Inject(new RemapPlan(p.Vk, p.Scan, ShiftAdjust.None), p.ShiftHeld, downOnly: true);
+                else
+                    InjectKey(p.Vk, p.Scan, down: false);
+                continue;
+            }
 
             if (p.DeviceKey is null)
             {
@@ -524,7 +556,7 @@ public sealed class RemapEngine : IDisposable
     /// 変換した文字を注入する。シフトは「注入する時点の状態」を見て合わせる。
     /// キーを離した時点で注入するので、押した時点のシフト状態とは変わっていることがある。
     /// </summary>
-    private static void Inject(RemapPlan plan, bool shiftHeldAtKeyDown)
+    private static void Inject(RemapPlan plan, bool shiftHeldAtKeyDown, bool downOnly = false)
     {
         var wantShift = plan.Shift switch
         {
@@ -546,7 +578,8 @@ public sealed class RemapEngine : IDisposable
             inputs.Add(Key(shiftVk, shiftScan, down: false));
 
         inputs.Add(Key(plan.Vk, plan.Scan, down: true));
-        inputs.Add(Key(plan.Vk, plan.Scan, down: false));
+        if (!downOnly)
+            inputs.Add(Key(plan.Vk, plan.Scan, down: false));
 
         if (wantShift && !shiftDown)
             inputs.Add(Key(shiftVk, shiftScan, down: false));
