@@ -20,20 +20,20 @@ public static class AltFix
 
     public static void ReleaseAlt()
     {
-        // Alt key-up for LMENU and RMENU, extended.
-        keybd_event(0xA4, 0x38, 0x0002 | 0x0001, UIntPtr.Zero); // KEYUP | KEYEVENTF_EXTENDEDKEY
-        keybd_event(0xA5, 0x4D, 0x0002 | 0x0001, UIntPtr.Zero);
+        // Alt key-up for LMENU and RMENU (only RMENU is extended).
+        keybd_event(0xA4, 0x38, 0x0002, UIntPtr.Zero); // KEYUP
+        keybd_event(0xA5, 0x38, 0x0002 | 0x0001, UIntPtr.Zero);
     }
 }
 '@
 
-$down = [AltFix]::IsDown(0x11) -or [AltFix]::IsDown(0xA4) -or [AltFix]::IsDown(0xA5)
+$down = [AltFix]::IsDown(0x12) -or [AltFix]::IsDown(0xA4) -or [AltFix]::IsDown(0xA5)
 Write-Output ("Alt down state: " + $down)
 if ($down) {
     if ($Release) {
         [AltFix]::ReleaseAlt()
         Start-Sleep -Milliseconds 300
-        Write-Output ("After release: " + ([AltFix]::IsDown(0x11) -or [AltFix]::IsDown(0xA4) -or [AltFix]::IsDown(0xA5)))
+        Write-Output ("After release: " + ([AltFix]::IsDown(0x12) -or [AltFix]::IsDown(0xA4) -or [AltFix]::IsDown(0xA5)))
     } else {
         Write-Output "stuck (use -Release to inject keyup)"
     }
