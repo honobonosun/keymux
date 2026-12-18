@@ -65,10 +65,12 @@ Windows の配列はユーザー単位（`HKCU`）でフォアグラウンドの
 - `MenuChordMap`（`src/KeyMux.Core/MenuChordMap.cs`）: 修飾キー + 文字キー → 出力（VK / スキャン / 拡張キーか）。
   - Tab ミュート / Q ダウン / W アップ / E 戻る / R 再生・一時停止 / T 次 / J K L I 矢印。
 - メニューキー: 押している間に対応キーが down したらコードを注入。コードのキーは keyup も飲み込む。
-- Alt: **Alt は飲み込まず素通し**（Alt+Tab などのショートカットを壊さないため）。RawInput で Alt を押したデバイスを追跡し、そのデバイスが US 割り当てのときだけコードのキーを飲み込む。
-  - `MenuChordMap.TryGetForAlt` は Tab を除外（Alt+Tab を残す）。
-  - 飲み込んだコードのキーは keyup も飲み込む（`_altSwallowed`）。
+- Alt: **Alt は飲み込む**。素通しすると、注入した矢印に Alt が付いたまま（Alt+矢印）届き、IME の候補選択に使えないため。
+  - 直前に打鍵したデバイス（`_lastDeviceKey`）が US 割り当てのときだけ修飾キーとして扱う（飲み込むと RawInput で Alt のデバイスが分からないため）。
+  - コード表のキーは飲み込み、素の音量・再生・矢印を注入する（`_altSwallowed`、keyup も飲み込む）。
+  - `MenuChordMap.TryGetForAlt` は Tab を除外。コード表にないキー（Tab など）は、そのときだけ Alt を注入して素通しする（Alt+Tab / Alt+F4 を残す）。
   - トレイメニューの「Alt を修飾キーにする」で切り替え（`ProfileDocument.AltAsModifier`、既定 false）。
+  - Alt 押しっぱなし対策: 注入した Alt（`_altLive`）は、きっかけのキーを離した時点で必ず離し、`_altDown` も戻す。物理 Alt の up が Fn 層に飲まれて届かない経路（e元素で Alt+Fn）でも残らない。2 秒の見張り（`CheckAltState`）でも強制解放し、コードキーを押したときも残っていれば先に離す。Alt のキーリピートは飲み込むだけにして二重 down を防ぐ。
 - メディアと矢印は拡張キー（`KEYEVENTF_EXTENDEDKEY`）で送る。
 - 制約: 一部のキーボード（e元素 CK611）はメニューキーが Fn2 を兼ねており、押下中は他のキーが PC に届かない。この場合メニューキーのコードは動かない（Alt で回避）。
 
@@ -140,6 +142,7 @@ Windows の配列はユーザー単位（`HKCU`）でフォアグラウンドの
   - フック時点では同じキーの `WM_INPUT` はまだ届かない（`probe-hook-queue.ps1`）。
   - keydown だけ飲み込んでも keyup の `WM_INPUT` は届く（`probe-swallow-downonly.ps1`）。
   - Alt は素通しでも RawInput でデバイスが分かる（`probe-alt-modifier.ps1`）。
+  - Alt を飲み込む方式では、Alt のデバイスは RawInput で見えないので直前に打鍵したデバイスで判定する。自己テストで alt+j が Alt なしで届くこと、alt+Tab が Alt 付き（WM_SYSKEYDOWN）で届くことを確認。
   - e元素 CK611 はメニューキー押下中に他のキーが届かない（Fn2）。
 - 確認済み（実機の手動確認）: US キーボードの記号が US 配列どおりに入る。JIS キーボードは従来どおり。
   メニューキー単独の半角/全角が動く。ロジクールのメニューキー + Q で音量が下がる。

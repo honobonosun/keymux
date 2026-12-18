@@ -1,6 +1,6 @@
 ---
 title: "キーボード識別ユーティリティとエイリアス名の経緯"
-summary: "識別子が人間に読めないため、最後に打鍵したキーボードを GUI で確認するユーティリティと、識別子へのエイリアス名登録を計画した。実装は未着手。"
+summary: "識別子が人間に読めないため、最後に打鍵したキーボードを GUI で確認するユーティリティと、識別子へのエイリアス名登録を計画・実装した。あわせて Alt を飲み込む方式へ変更し、トレイ/exe アイコンを追加した。"
 created_at: "2026-12-16T03:05:37Z"
 plan:
   - "../plan/20261216-0305-keyboard-identifier-and-alias.md"
@@ -28,3 +28,17 @@ plan:
 - 描画は `Panel.OnPaint` で矩形を並べる（画像ファイルなし、外部依存なし）。キー定義は `KeyboardDiagram` として Core に置き、テスト可能にする。
 - スコープ外: テンキー・メディアキー・ノート PC の特殊キーの完全再現。
 - 計画書を更新: Goal 4 を追加、TODO を 11 項目に。
+
+### E003 Alt を飲み込む方式へ変更（2026-12-18）
+
+- 素通し方式だと注入した矢印に Alt が付き（Alt+矢印）、IME の候補選択に使えない problem が見つかった。`RemapEngine` で Alt を飲み込む方式に変更。
+- 飲み込むと RawInput で Alt のデバイスが分からなくなるため、直前に打鍵したデバイス（`_lastDeviceKey`）が US 割り当てのときだけ修飾キーとして扱う。
+- コード表にないキー（Tab など）は、そのときだけ Alt を注入して素通しし、Alt+Tab / Alt+F4 を残す。
+- Alt 押しっぱなし対策: きっかけのキーを離したら注入 Alt も離し、2 秒の見張り（`CheckAltState`）で強制解放。自己テスト（`tests/KeyMux.Windows.Tests/Program.cs`）に alt+j が Alt なしで届くこと、alt+Tab が Alt 付きで届くことを追加。
+- 詳細は `.docs/design/keymux-architecture.md` の Alt 節。
+
+### E004 トレイアイコンと exe アイコンの追加（2026-12-18）
+
+- トレイと exe のアイコンが既定のままだったため、`assets/tray-icons/` の SVG 候補から `src/KeyMux.Tray/KeyMux.ico` を作成し、`ApplicationIcon` と `NotifyIcon`（`ExtractAssociatedIcon`）に設定。
+- 確認用のプロブ `scripts/probes/probe-modal-hook.ps1`（モーダルダイアログ中も LL フックが飛ぶかの確認）をリポジトリに残す。
+- `.gitignore` に `.perch/` を追加。ビルド途中の `artifacts/` は削除済み（実行中の publish 版を止めてから）。
