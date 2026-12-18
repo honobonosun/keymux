@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using KeyMux.Core;
 
 namespace KeyMux.Windows;
@@ -42,6 +42,7 @@ public sealed class RemapEngine : IDisposable
     private const ushort VK_RMENU = 0xA5;
     private const ushort SCAN_LSHIFT = 0x2A;
     private const ushort SCAN_RSHIFT = 0x36;
+    private const ushort SCAN_LMENU = 0x38;
 
     /// <summary>保留したキーの WM_INPUT が来ないとき、元のキーとして送り直すまでの猶予。</summary>
     private const int PendingTimeoutMs = 250;
@@ -138,8 +139,20 @@ public sealed class RemapEngine : IDisposable
     private bool _enabled;
     private System.Windows.Forms.Timer? _timer;
 
-    /// <summary>Alt を押したデバイス。Alt は素通しするので、RawInput でデバイスが分かる。</summary>
-    private string? _altDeviceKey;
+    /// <summary>物理 Alt を飲み込んでいる間 true。</summary>
+    private bool _altDown;
+
+    /// <summary>アプリに見せる Alt を注入済みか（Alt+Tab など、Alt を使うショートカットのとき）。</summary>
+    private bool _altLive;
+
+    /// <summary>Alt を注入するきっかけになったキー。このキーを離したら注入した Alt も離す。</summary>
+    private ushort _altLiveKey;
+
+    /// <summary>注入した Alt を下げた時刻。</summary>
+    private long _altLiveTick;
+
+    /// <summary>注入した Alt を下げたままにする上限。超えたら見張りが離す。</summary>
+    private const int AltLiveMaxMs = 2000;
 
     /// <summary>Alt のコードで keydown を飲み込んだキー。keyup も飲み込むために覚えておく。</summary>
     private readonly HashSet<ushort> _altSwallowed = new();
@@ -156,14 +169,6 @@ public sealed class RemapEngine : IDisposable
     /// <summary>RawInput のイベントを取り込む。飲み込まない入力だけが来る。</summary>
     public void Observe(RawKeyboardEvent e)
     {
-        // Alt は素通ししているので、RawInput で押したデバイスが分かる。
-        // これが分かっている間だけ、そのデバイスの Alt を修飾キーとして扱う。
-        if (e.VKey == VK_MENU || e.VKey == VK_LMENU || e.VKey == VK_RMENU)
-        {
-            _altDeviceKey = e.IsKeyDown ? e.DeviceKey : null;
-            return;
-        }
-
         if (e.IsKeyDown)
         {
             _lastDeviceKey = e.DeviceKey;
@@ -220,7 +225,11 @@ public sealed class RemapEngine : IDisposable
                 $"キーボードフックを設置できませんでした (Win32 error {Marshal.GetLastWin32Error()})。");
 
         _timer = new System.Windows.Forms.Timer { Interval = TimerIntervalMs };
-        _timer.Tick += (_, _) => Flush();
+        _timer.Tick += (_, _) =>
+        {
+            Flush();
+            CheckAltState();
+        };
         _timer.Start();
     }
 
@@ -237,9 +246,15 @@ public sealed class RemapEngine : IDisposable
         _hook = IntPtr.Zero;
         _proc = null;
         _pending.Clear();
+        _altDown = false;
+        _altLive = false;
+        _altLiveKey = 0;
+        _altSwallowed.Clear();
     }
 
     private static bool IsDown(ushort vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    private static bool IsAltVk(ushort vk) => vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU;
 
     private DeviceLayout LayoutFor(string deviceKey)
     {
@@ -262,16 +277,88 @@ public sealed class RemapEngine : IDisposable
             var isDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             var scan = (ushort)k.scanCode;
 
-            // Alt を修飾キーとして使う（Alt は素通し。Alt+Tab を壊さないため）。
-            // Alt を押したデバイスが US 割り当てのときだけ、コードのキーを飲み込んで注入する。
-            if (AltAsModifier && isDown && _altDeviceKey is not null
-                && LayoutFor(_altDeviceKey) == DeviceLayout.Us
-                && MenuChordMap.TryGetForAlt((ushort)k.vkCode, out var altChord))
+            // Alt を修飾キーとして使う。
+            // Alt は飲み込む。素通しすると、注入した矢印に Alt が付いたまま
+            // （Alt+矢印）アプリに届き、IME の候補選択などに使えないため。
+            // 飲み込むと RawInput で Alt のデバイスが分からなくなるので、
+            // 直前に打鍵したデバイス（_lastDeviceKey）が US 割り当てのときだけ修飾キーにする。
+            if (AltAsModifier && IsAltVk((ushort)k.vkCode))
             {
-                Remapped++;
-                _altSwallowed.Add((ushort)k.vkCode);
-                InjectChord(altChord);
-                return (IntPtr)1;
+                if (isDown)
+                {
+                    // 押しっぱなしのリピートは飲み込むだけ。
+                    // ここで「コード表にないキー」の枝に落とすと、Alt を注入しつつ
+                    // リピートも素通ししてしまい、down が 2 回・up が 1 回になって
+                    // アプリ側で Alt が押しっぱなしになる。
+                    if (_altDown)
+                        return (IntPtr)1;
+
+                    if (_lastDeviceKey is not null
+                        && LayoutFor(_lastDeviceKey) == DeviceLayout.Us)
+                    {
+                        _altDown = true;
+                        _altLive = false;
+                        return (IntPtr)1;
+                    }
+                }
+                else if (_altDown)
+                {
+                    // アプリに見せる Alt を注入していたら、こちらも離す。
+                    if (_altLive)
+                    {
+                        InjectKey(VK_LMENU, SCAN_LMENU, down: false);
+                        _altLive = false;
+                        _altLiveKey = 0;
+                    }
+
+                    _altDown = false;
+                    return (IntPtr)1;
+                }
+            }
+
+            if (_altDown)
+            {
+                if (isDown && MenuChordMap.TryGetForAlt((ushort)k.vkCode, out var altChord))
+                {
+                    // 注入した Alt が残っていたら、コードを出す前に離す。
+                    // 押しっぱなしからの回復も兼ねる。
+                    if (_altLive)
+                    {
+                        InjectKey(VK_LMENU, SCAN_LMENU, down: false);
+                        _altLive = false;
+                        _altLiveKey = 0;
+                    }
+
+                    Remapped++;
+                    _altSwallowed.Add((ushort)k.vkCode);
+                    InjectChord(altChord);
+                    return (IntPtr)1;
+                }
+
+                if (isDown && !_altLive)
+                {
+                    // コード表にないキー（Tab など）は Alt のショートカットとして通す。
+                    // ここで初めて Alt を注入し、Alt+Tab や Alt+F4 を残す。
+                    // このキーは記号変換にも掛けない（そのままアプリへ渡す）。
+                    InjectKey(VK_LMENU, SCAN_LMENU, down: true);
+                    _altLive = true;
+                    _altLiveKey = (ushort)k.vkCode;
+                    _altLiveTick = Environment.TickCount64;
+                    return CallNextHookEx(_hook, nCode, wParam, lParam);
+                }
+            }
+
+            // 注入した Alt は、きっかけのキーを離したら必ず離す。
+            // 物理 Alt の up が来ない経路（Fn 層に飲まれるなど）では、注入した Alt が
+            // 下がったまま残り、以後の入力が全部 Alt 付きになってしまう。
+            // きっかけのキーの up を Alt の終わりとみなし、状態も戻す。
+            if (!isDown && _altLive && (ushort)k.vkCode == _altLiveKey)
+            {
+                InjectKey(VK_LMENU, SCAN_LMENU, down: false);
+                _altLive = false;
+                _altLiveKey = 0;
+                _altDown = false;
+                return CallNextHookEx(_hook, nCode, wParam, lParam);
             }
 
             // 飲み込んだコードのキーの up も飲み込む。
@@ -308,6 +395,25 @@ public sealed class RemapEngine : IDisposable
         }
 
         return CallNextHookEx(_hook, nCode, wParam, lParam);
+    }
+
+    /// <summary>
+    /// 注入した Alt が下がったままになっていないか見張る。
+    /// 物理 Alt の up が Fn 層などに飲まれて届かないと、アプリ側で Alt が押しっぱなしになる。
+    /// 上限を超えたら強制的に離し、状態も戻す。
+    /// </summary>
+    private void CheckAltState()
+    {
+        if (!_altLive)
+            return;
+
+        if (Environment.TickCount64 - _altLiveTick < AltLiveMaxMs)
+            return;
+
+        InjectKey(VK_LMENU, SCAN_LMENU, down: false);
+        _altLive = false;
+        _altLiveKey = 0;
+        _altDown = false;
     }
 
     /// <summary>
@@ -361,6 +467,14 @@ public sealed class RemapEngine : IDisposable
         inputs[0] = Key(vk, scan, down: true);
         inputs[1] = Key(vk, scan, down: false);
         SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    /// <summary>1 キーの down / up を注入する（Alt をアプリに見せるときに使う）。</summary>
+    private static void InjectKey(ushort vk, ushort scan, bool down)
+    {
+        var inputs = new INPUT[1];
+        inputs[0] = Key(vk, scan, down);
+        SendInput(1, inputs, Marshal.SizeOf<INPUT>());
     }
 
     /// <summary>Alt のコードで出したメディア / 矢印キーを注入する。</summary>

@@ -146,13 +146,16 @@ static class Program
             StartPosition = FormStartPosition.CenterScreen,
         };
 
-        var box = new TextBox
+        var box = new KeyLogBox
         {
             Multiline = true,
             Dock = DockStyle.Fill,
             Font = new Font("Consolas", 14),
         };
         form.Controls.Add(box);
+
+        // 実際にアプリへ届いたキーと修飾キーを記録する（Alt が付いていないかを見る）。
+        var received = box.Received;
 
         using var engine = new RemapEngine();
         engine.SetAssignments(new[]
@@ -268,36 +271,84 @@ static class Program
             Pump(300);
             Check(menuHook.Injected == injectedBefore, true, "menu+A does not send kanji");
 
-            // Alt を修飾キーにする。Alt は素通しなので Alt+Tab は残る。
-            // e元素（US 割り当て）の Alt 押下中だけ Q を飲み込んで音量ダウン。
+            // Alt を修飾キーにする。Alt は飲み込む（注入する矢印に Alt を付けないため）。
+            // 直前に打鍵したデバイスが US 割り当てのときだけ修飾キーとして扱う。
             engine.AltAsModifier = true;
             Volume.Set(0.5f);
             var altVolBefore = Volume.Get();
-            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: true, IsExtended: false));
-            InjectDown(0xA5, 0x38);
+            // 直前に US キーボードで打鍵した状態を作る（Alt は飲み込むので RawInput で見えない）。
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x1E, 0x41, IsKeyDown: true, IsExtended: false));
+            InjectDown(0xA4, 0x38);
             Pump(80);
             InjectDown(0x51, 0x10);
             InjectUp(0x51, 0x10);
             Pump(80);
-            InjectUp(0xA5, 0x38);
-            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: false, IsExtended: false));
+            InjectUp(0xA4, 0x38);
             Pump(400);
             var altVolAfter = Volume.Get();
             Console.WriteLine($"alt volume {altVolBefore:F3} -> {altVolAfter:F3}");
             Check(altVolAfter < altVolBefore, true, "alt+q lowers the volume");
 
+            // Alt+J は素の左矢印。Alt が付いたまま（Alt+左）にならないことを、
+            // 実際にアプリへ届いたキーと修飾キーで確かめる。
+            box.Focus();
+            Pump(50);
+            received.Clear();
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x1E, 0x41, IsKeyDown: true, IsExtended: false));
+            InjectDown(0xA4, 0x38);
+            Pump(80);
+            InjectDown(0x4A, 0x24);
+            InjectUp(0x4A, 0x24);
+            Pump(80);
+            InjectUp(0xA4, 0x38);
+            Pump(300);
+            Console.WriteLine($"received after alt+j: [{string.Join(", ", received)}]");
+            // IME が有効だと矢印は VK_PROCESSKEY (0xE5) として届く。大事なのは Alt が付かないこと。
+            Check(received.Count > 0 && received.All(r => r.Contains("alt=False")), true,
+                "alt+j arrives without the Alt modifier");
+
             // Alt+Tab はコードにしない（Windows のショートカットを残す）。
+            // コード表にないキーは Alt を注入して素通しする。
             var altRemappedBefore = engine.Remapped;
-            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: true, IsExtended: false));
-            InjectDown(0xA5, 0x38);
+            received.Clear();
+            InjectDown(0xA4, 0x38);
             Pump(80);
             InjectDown(0x09, 0x0F);
             InjectUp(0x09, 0x0F);
             Pump(80);
-            InjectUp(0xA5, 0x38);
-            engine.Observe(new RawKeyboardEvent(UsDevice, 0x38, 0x12, IsKeyDown: false, IsExtended: false));
+            InjectUp(0xA4, 0x38);
             Pump(300);
+            Console.WriteLine($"received after alt+Tab: [{string.Join(", ", received)}]");
             Check(engine.Remapped == altRemappedBefore, true, "alt+Tab is not remapped");
+            // Tab は Alt 付き（WM_SYSKEYDOWN）でアプリへ届く。Alt を注入して通している証拠。
+            // IME が有効だと VK は VK_PROCESSKEY (0xE5) になるので、メッセージと Alt で見る。
+            Check(received.Any(r => r.Contains("alt=True") && r.Contains("msg=0x104")), true,
+                "alt+Tab reaches the app with Alt");
+
+            // Alt を押しっぱなしにしても、リピートで Alt を二重に注入しない。
+            // 注入した Alt は、きっかけのキー（Tab）を離した時点で必ず離れる。
+            // 物理 Alt の up が来ない（Fn 層に飲まれる）経路でも押しっぱなしにしないための保険。
+            received.Clear();
+            engine.Observe(new RawKeyboardEvent(UsDevice, 0x1E, 0x41, IsKeyDown: true, IsExtended: false));
+            InjectDown(0xA4, 0x38);
+            Pump(60);
+            InjectDown(0xA4, 0x38); // リピート
+            Pump(60);
+            InjectDown(0xA4, 0x38); // リピート
+            Pump(60);
+            InjectDown(0x09, 0x0F);
+            InjectUp(0x09, 0x0F);   // きっかけのキーを離す（物理 Alt の up は来ない）
+            Pump(200);
+            // その後の打鍵は Alt なしで届くこと。
+            received.Clear();
+            InjectDown(0x41, 0x1E);
+            InjectUp(0x41, 0x1E);
+            Pump(200);
+            Console.WriteLine($"received after alt repeat + tab up: [{string.Join(", ", received)}]");
+            Check(received.Count > 0 && received.All(r => r.Contains("alt=False")), true,
+                "alt is not stuck after repeat + key up without physical Alt up");
+            InjectUp(0xA4, 0x38);
+            Pump(200);
 
             StartupTests.Run((actual, expected, name) => Check(actual, expected, name));
 
@@ -367,13 +418,13 @@ static class Program
 
     private static void InjectUp(ushort vk, ushort scan) => InjectKey(vk, scan, down: false);
 
-    private static void InjectKey(ushort vk, ushort scan, bool down)
+    private static void InjectKey(ushort vk, ushort scan, bool down, bool extended = false)
     {
         var inputs = new INPUT[1];
         inputs[0].type = 1;
         inputs[0].u.ki.wVk = vk;
         inputs[0].u.ki.wScan = scan;
-        inputs[0].u.ki.dwFlags = down ? 0u : 2u;
+        inputs[0].u.ki.dwFlags = (extended ? 1u : 0u) | (down ? 0u : 2u);
         SendInput(1, inputs, Marshal.SizeOf<INPUT>());
     }
 
@@ -391,6 +442,29 @@ static class Program
         inputs[1].u.ki.dwFlags = 2;
         inputs[1].u.ki.dwExtraInfo = (IntPtr)tag;
         SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
+}
+
+/// <summary>
+/// 届いた WM_KEYDOWN を記録するテキストボックス。
+/// 矢印は TextBox の KeyDown に来ず ProcessKey として扱われるので、ウィンドウメッセージで見る。
+/// </summary>
+sealed class KeyLogBox : TextBox
+{
+    public List<string> Received { get; } = new();
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_KEYDOWN = 0x0100;
+        const int WM_SYSKEYDOWN = 0x0104;
+        if (m.Msg == WM_KEYDOWN || m.Msg == WM_SYSKEYDOWN)
+        {
+            var vk = (int)m.WParam;
+            var alt = (Control.ModifierKeys & Keys.Alt) != 0;
+            Received.Add($"0x{vk:X2}|alt={alt}|msg=0x{m.Msg:X}");
+        }
+
+        base.WndProc(ref m);
     }
 }
 
